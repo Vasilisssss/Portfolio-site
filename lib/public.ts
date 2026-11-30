@@ -68,8 +68,13 @@ export interface PublicTrade {
   fxPct?: number;
   /** the same costs in the trade's currency (only when amounts are public) */
   cost?: number;
-  /** a buy's price move net of its buying costs */
+  /**
+   * the trade's return in base currency with everything included: price, the currency move, and all costs — for a
+   * closed buy and a sale the whole round trip (both sides' costs); for an open buy the buying costs so far
+   */
   netReturn?: number;
+  /** how the trade's currency moved against the base currency over the same period */
+  currencyMove?: number;
   /** the two ends of the price move behind priceReturn (only when prices are public) */
   fromPrice?: number;
   toPrice?: number;
@@ -192,6 +197,11 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
     const fx = t.currency !== data.baseCurrency && pool > 0 && foreign > 0 ? pool * (v / foreign) : 0;
     return { v, commission, fx, total: commission + fx };
   };
+  // returns in base currency, everything included: a lot costs what was paid for it plus its costs (commission and
+  // currency conversion); a sale brings in its proceeds minus its own costs, at that day's exchange rate
+  const paidBase = (b: Trade) => { const c = costsOf(b); return c.v + c.total; };
+  const proceedsBase = (sl: Trade) => { const c = costsOf(sl); return c.v - c.total; };
+  const fxNow = (cur: string) => (cur === data.baseCurrency ? 1 : data.fx[cur]);
   const trades: PublicTrade[] = !privacy.sections.trades ? [] : all.flatMap((t) => {
     const held = data.holdings.find((h) => h.ticker?.toUpperCase() === t.ticker.toUpperCase());
     const m = meta.find((x) => x.ticker?.toUpperCase() === t.ticker.toUpperCase());
@@ -203,15 +213,21 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
     const same = (all as Trade[]).filter((x) => x.ticker.toUpperCase() === t.ticker.toUpperCase());
     const dayDiff = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000));
     let priceReturn: number | undefined, status: "open" | "closed" | undefined, days: number | undefined;
-    let fromPrice: number | undefined, toPrice: number | undefined;
+    let fromPrice: number | undefined, toPrice: number | undefined, netReturn: number | undefined, currencyMove: number | undefined;
     if (t.side === "BUY") {
       const sale = same.find((x) => x.side === "SELL" && x.date >= t.date);
-      if (held && held.currentPrice != null && held.currency === t.currency) {
-        priceReturn = held.currentPrice / t.price - 1; status = "open"; days = dayDiff(t.date, data.asOf);
-        fromPrice = t.price; toPrice = held.currentPrice;
-      } else if (sale && sale.currency === t.currency) {
+      if (sale && sale.currency === t.currency && sale.quantity > 0) {
+        // closed: the whole round trip, this lot's share of the sale's proceeds against everything paid for it
         priceReturn = sale.price / t.price - 1; status = "closed"; days = dayDiff(t.date, sale.date);
         fromPrice = t.price; toPrice = sale.price;
+        netReturn = (proceedsBase(sale) * Math.min(1, t.quantity / sale.quantity)) / paidBase(t) - 1;
+        if (t.currency !== data.baseCurrency) currencyMove = rateOf(sale) / rateOf(t) - 1;
+      } else if (held && held.currentPrice != null && held.currency === t.currency && fxNow(t.currency) != null) {
+        // still held: valued at the latest statement's price and exchange rate (no selling costs yet)
+        priceReturn = held.currentPrice / t.price - 1; status = "open"; days = dayDiff(t.date, data.asOf);
+        fromPrice = t.price; toPrice = held.currentPrice;
+        netReturn = (t.quantity * held.currentPrice * fxNow(t.currency)!) / paidBase(t) - 1;
+        if (t.currency !== data.baseCurrency) currencyMove = fxNow(t.currency)! / rateOf(t) - 1;
       }
     } else {
       const buys = same.filter((x) => x.side === "BUY" && x.date <= t.date && x.currency === t.currency);
@@ -220,6 +236,10 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
         fromPrice = buys.reduce((a, x) => a + x.quantity * x.price, 0) / q; toPrice = t.price;
         priceReturn = toPrice / fromPrice - 1;
         days = dayDiff(buys[0].date, t.date);
+        // what was sold cost its share of every lot bought before it, costs included
+        const paid = buys.reduce((a, b) => a + paidBase(b), 0) * Math.min(1, t.quantity / q);
+        netReturn = paid > 0 ? proceedsBase(t) / paid - 1 : undefined;
+        if (t.currency !== data.baseCurrency) currencyMove = rateOf(t) / (buys.reduce((a, b) => a + b.quantity * rateOf(b), 0) / q) - 1;
       }
     }
     return [clean<PublicTrade>({
@@ -240,7 +260,7 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       commissionPct: c.v > 0 && c.commission > 0 ? c.commission / c.v : undefined,
       fxPct: c.v > 0 && c.fx > 0 ? c.fx / c.v : undefined,
       cost: amt && c.total > 0 ? c.total / rateOf(t) : undefined,
-      netReturn: t.side === "BUY" && priceReturn != null && c.v > 0 ? ((1 + priceReturn) * c.v) / (c.v + c.total) - 1 : undefined,
+      netReturn, currencyMove,
       fromPrice: showPrices ? fromPrice : undefined,
       toPrice: showPrices ? toPrice : undefined,
       accent: [held?.accent, (m as { accent?: string } | undefined)?.accent].find((a) => a && /^#[0-9a-f]{3,8}$/i.test(a)),

@@ -19,26 +19,23 @@ const initialOf = (name: string) => (name.match(/\p{L}|\p{N}/u)?.[0] ?? "·").to
 
 /** the figure that tells a trade's story, and the line under it */
 function outcome(t: PublicTrade): { r?: number; sub?: string } {
-  if (t.side === "SELL") {
-    const parts = [
-      t.realizedReturn != null ? "after costs" : null,
-      t.realizedReturn != null && t.priceReturn != null ? `price ${pct(t.priceReturn, true)}` : null,
-      t.days != null ? `held ${span(t.days)}` : null,
-    ].filter(Boolean);
-    return { r: t.realizedReturn ?? t.priceReturn, sub: parts.join(" · ") };
-  }
-  if (t.priceReturn == null) return {};
-  const held = t.status === "open" ? `${span(t.days ?? 0)} held` : `sold after ${span(t.days ?? 0)}`;
-  return t.netReturn != null && t.costPct != null
-    ? { r: t.netReturn, sub: `after costs · price ${pct(t.priceReturn, true)} · ${held}` }
-    : { r: t.priceReturn, sub: `price · ${held}` };
+  const r = t.netReturn ?? t.realizedReturn ?? t.priceReturn;
+  if (r == null) return {};
+  const allIn = t.netReturn != null ? (t.side === "SELL" || t.status === "closed" ? "round trip, all costs" : "after costs") + (t.currencyMove != null ? " & FX" : "") : null;
+  const parts = [
+    allIn,
+    t.priceReturn != null && t.netReturn != null ? `price ${pct(t.priceReturn, true)}${t.currencyMove != null ? ` in ${t.currency}` : ""}` : null,
+    t.currencyMove != null ? `${t.currency} ${pct(t.currencyMove, true)}` : null,
+    t.days != null ? (t.side === "SELL" ? `held ${span(t.days)}` : t.status === "open" ? `${span(t.days)} held` : `sold after ${span(t.days)}`) : null,
+  ].filter(Boolean);
+  return { r, sub: parts.join(" · ") };
 }
 
 /**
  * The price move as a bar centred on the entry price: it grows right for a gain, left for a loss, to a length
  * shared across every ticket so moves compare at a glance. The two prices sit at its ends when they are public.
  */
-function MoveBar({ t, scale }: { t: PublicTrade; scale: number }) {
+function MoveBar({ t, scale, asOf }: { t: PublicTrade; scale: number; asOf: string }) {
   const r = t.priceReturn;
   if (r == null) return <span className="text-[12px] text-mute">Price move not available</span>;
   const w = Math.min(50, (Math.abs(r) / scale) * 50);
@@ -58,7 +55,7 @@ function MoveBar({ t, scale }: { t: PublicTrade; scale: number }) {
       </div>
       <div className="tnum flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] tracking-[0.04em] text-mute">
         {t.fromPrice != null && t.toPrice != null ? (
-          <span>{t.side === "SELL" ? "Avg cost" : "Paid"} <span className="text-graphite-2">{money(t.fromPrice, t.currency)}</span> → {sold ? "sold" : "now"} <span className="text-graphite-2">{money(t.toPrice, t.currency)}</span></span>
+          <span>{t.side === "SELL" ? "Avg cost" : "Paid"} <span className="text-graphite-2">{money(t.fromPrice, t.currency)}</span> → {sold ? "sold" : `on ${+asOf.slice(8, 10)} ${monthName(+asOf.slice(5, 7) - 1)}`} <span className="text-graphite-2">{money(t.toPrice, t.currency)}</span></span>
         ) : (
           <span>Price {pct(r, true)}</span>
         )}
@@ -82,7 +79,7 @@ function Costs({ t }: { t: PublicTrade }) {
   );
 }
 
-function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
+function Ticket({ t, scale, asOf }: { t: PublicTrade; scale: number; asOf: string }) {
   const buy = t.side === "BUY";
   const o = outcome(t);
   const hasDay = t.date.length >= 10;
@@ -139,7 +136,7 @@ function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
             </span>
           </div>
         )}
-        <MoveBar t={t} scale={scale} />
+        <MoveBar t={t} scale={scale} asOf={asOf} />
         <span className="hidden md:block">{result}</span>
       </div>
     </>
@@ -156,7 +153,7 @@ function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
  * its node pops on the spine, the ticket slides in from the right, its move bar grows out from the entry price with
  * the end dot riding it, and the return counts up. A filter change re-deals the tickets quickly.
  */
-export default function Trades({ trades, costs: total = null }: { trades: PublicTrade[]; costs?: { pct: number; commissionPct: number; fxPct: number } | null }) {
+export default function Trades({ trades, asOf, costs: total = null }: { trades: PublicTrade[]; asOf: string; costs?: { pct: number; commissionPct: number; fxPct: number } | null }) {
   const [filter, setFilter] = useState<Filter>("ALL");
   const [all, setAll] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -181,7 +178,7 @@ export default function Trades({ trades, costs: total = null }: { trades: Public
     { label: "Trades", v: String(trades.length), hint: `${buys.length} buy${buys.length === 1 ? "" : "s"} · ${sells} sell${sells === 1 ? "" : "s"} · ${new Set(trades.map((t) => t.ticker)).size} instruments` },
     ...(priced.length ? [{ label: "Buys in profit", v: `${priced.filter((t) => (t.netReturn ?? t.priceReturn!) > 0).length} of ${priced.length}`, hint: "After costs, today or when sold" }] : []),
     ...(best ? [{ label: "Best trade", v: `${best.t.ticker} ${pct(best.r, true)}`, hint: best.t.side === "BUY" ? (best.t.status === "open" ? "Still held" : "Since sold") : "Sale, after costs", r: best.r }] : []),
-    ...(total ? [{ label: "Trading costs", v: pctFine(total.pct), hint: total.fxPct > 0 ? `of all traded · commission ${pctFine(total.commissionPct)} + FX ${pctFine(total.fxPct)}` : "of all traded · commissions" }] : []),
+    ...(total ? [{ label: "Trading costs", v: pctFine(total.pct), hint: total.fxPct > 0 ? `of all traded · commission ${pctFine(total.commissionPct)} + FX ${pctFine(total.fxPct)} · excl. FX spread` : "of all traded · commissions · excl. FX spread" }] : []),
   ];
 
   useGSAP(() => {
@@ -251,7 +248,7 @@ export default function Trades({ trades, costs: total = null }: { trades: Public
                     <span data-node aria-hidden className="absolute left-[7px] top-1/2 -translate-x-1/2 -translate-y-1/2 md:left-[-37px]">
                       <span className={`block h-[11px] w-[11px] rounded-full ring-4 ring-pearl ${t.side === "BUY" ? "bg-[#d9c09b]" : "bg-[#d99a91]"}`} />
                     </span>
-                    <div data-card><Ticket t={t} scale={scale} /></div>
+                    <div data-card><Ticket t={t} scale={scale} asOf={asOf} /></div>
                   </li>
                 ))}
               </ul>
