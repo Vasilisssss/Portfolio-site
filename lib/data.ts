@@ -42,6 +42,7 @@ function validate(raw: Omit<PortfolioData, "sample">, file: string): PortfolioDa
   const hist = [...(raw.history ?? [])].sort((a, b) => a.date.localeCompare(b.date));
   return { sample: false, source: raw.source, baseCurrency: raw.baseCurrency ?? "EUR", fx: raw.fx ?? {}, asOf: raw.asOf, updatedAt: raw.updatedAt, holdings: raw.holdings ?? [], history: hist,
     ...(raw.flows ? { flows: raw.flows } : {}),
+    ...(raw.fxTrades ? { fxTrades: raw.fxTrades } : {}),
     ...(raw.trades ? { trades: [...raw.trades].sort((a, b) => a.date.localeCompare(b.date)) } : {}) };
 }
 

@@ -103,13 +103,25 @@ export function parseStatement(xml) {
       ...(t.description ? { description: t.description } : {}),
       side, quantity: Math.abs(qty ?? 0), price, currency: t.currency,
       ...(comm != null && comm !== 0 ? { commission: Math.abs(comm) } : {}),
+      ...(t.ibCommissionCurrency && t.ibCommissionCurrency !== t.currency ? { commissionCurrency: t.ibCommissionCurrency } : {}),
       ...(side === "SELL" && pnl != null ? { realizedPnl: pnl } : {}),
       ...(fx != null ? { fxRateToBase: fx } : {}),
     };
   }).filter((t) => t.id && t.date && t.ticker && t.quantity > 0 && t.price != null && t.currency);
 
+  // currency conversions: only their cost is kept, to charge it to the trades they paid for (converted to base in update())
+  const fxTrades = rows(xml, "Trade")
+    .filter((t) => t.assetCategory === "CASH" && (!t.levelOfDetail || /EXECUTION/i.test(t.levelOfDetail)))
+    .map((t) => ({
+      id: String(t.tradeID || t.transactionID || ""), date: isoDate(t.tradeDate ?? t.dateTime), pair: t.symbol,
+      commission: Math.abs(num(t.ibCommission) ?? 0), commissionCurrency: t.ibCommissionCurrency ?? t.currency,
+      currency: t.currency, fxRateToBase: num(t.fxRateToBase),
+    }))
+    .filter((f) => f.id && f.date && f.commission > 0);
+
   return {
     trades: xml.includes("<Trades") ? trades : null,
+    fxTrades: xml.includes("<Trades") ? fxTrades : null,
     statements: rows(xml, "FlexStatement").length,
     fromDate: isoDate(nav.fromDate ?? st.fromDate),
     toDate: isoDate(nav.toDate ?? st.toDate),
@@ -260,6 +272,12 @@ export function update(pf, s, { acceptChanges = false, force = false } = {}) {
     const added = all.length - (next.trades?.length ?? 0);
     if (added > 0) notes.push(`${added} new trade${added === 1 ? "" : "s"} recorded.`);
     next.trades = all;
+  }
+  if (s.fxTrades) {
+    const toBase = (f) => f.commissionCurrency === next.baseCurrency ? 1
+      : f.commissionCurrency === f.currency ? f.fxRateToBase ?? next.fx[f.currency] ?? 1 : next.fx[f.commissionCurrency] ?? 1;
+    const fresh = s.fxTrades.map((f) => ({ id: f.id, date: f.date, pair: f.pair, cost: round(f.commission * toBase(f), 6) }));
+    next.fxTrades = [...(next.fxTrades ?? []).filter((f) => f.date < s.fromDate), ...fresh].sort((a, b) => a.date.localeCompare(b.date));
   }
 
   // cumulative time-weighted return. Flex reports TWR either as a fraction or in percent: take the reading that

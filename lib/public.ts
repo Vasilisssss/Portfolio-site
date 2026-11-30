@@ -62,8 +62,14 @@ export interface PublicTrade {
   status?: "open" | "closed";
   /** days the money was in: buy → today (open) or → sale (closed); for a sale, first buy → sale */
   days?: number;
-  /** commission as a share of the trade's size — only with amounts, since it reveals the trade's size */
-  feePct?: number;
+  /** all costs as a share of the trade's size: commission + its share of the same day's currency-conversion costs */
+  costPct?: number;
+  commissionPct?: number;
+  fxPct?: number;
+  /** the same costs in the trade's currency (only when amounts are public) */
+  cost?: number;
+  /** a buy's price move net of its buying costs */
+  netReturn?: number;
   /** the two ends of the price move behind priceReturn (only when prices are public) */
   fromPrice?: number;
   toPrice?: number;
@@ -101,6 +107,8 @@ export interface PublicView {
   };
   holdings: PublicHolding[];
   trades: PublicTrade[];
+  /** all trading costs as a share of everything traded (weighted by size, so a tiny trade's minimum fee doesn't dominate) */
+  tradeCosts: { pct: number; commissionPct: number; fxPct: number } | null;
   classes: { key: AssetClass; weight: number; value?: number; returnPct: number | null; count: number }[];
   allocation: { assetClass: Slice[]; investment: Slice[]; geography: Slice[]; industry: Slice[]; currency: Slice[] };
   performance: null | {
@@ -168,12 +176,29 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
   const shownIds = new Set(holdings.map((h) => h.id));
   const titleCase = (d: string) => d.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
   const all = data.trades ?? [];
+  // costs in base currency: a trade's commission, plus a value-weighted share of that day's currency-conversion costs
+  // (they bought the foreign currency the day's foreign-currency trades were paid with)
+  const rateOf = (t: Trade) => (t.currency === data.baseCurrency ? 1 : t.fxRateToBase ?? data.fx[t.currency] ?? 1);
+  const commRate = (t: Trade) => (t.commissionCurrency == null ? rateOf(t) : t.commissionCurrency === data.baseCurrency ? 1 : data.fx[t.commissionCurrency] ?? 1);
+  const baseValue = (t: Trade) => t.quantity * t.price * rateOf(t);
+  const fxOnDay = new Map<string, number>();
+  (data.fxTrades ?? []).forEach((f) => fxOnDay.set(f.date, (fxOnDay.get(f.date) ?? 0) + f.cost));
+  const foreignOnDay = new Map<string, number>();
+  all.filter((t) => t.currency !== data.baseCurrency).forEach((t) => foreignOnDay.set(t.date, (foreignOnDay.get(t.date) ?? 0) + baseValue(t)));
+  const costsOf = (t: Trade) => {
+    const v = baseValue(t);
+    const commission = (t.commission ?? 0) * commRate(t);
+    const pool = fxOnDay.get(t.date) ?? 0, foreign = foreignOnDay.get(t.date) ?? 0;
+    const fx = t.currency !== data.baseCurrency && pool > 0 && foreign > 0 ? pool * (v / foreign) : 0;
+    return { v, commission, fx, total: commission + fx };
+  };
   const trades: PublicTrade[] = !privacy.sections.trades ? [] : all.flatMap((t) => {
     const held = data.holdings.find((h) => h.ticker?.toUpperCase() === t.ticker.toUpperCase());
     const m = meta.find((x) => x.ticker?.toUpperCase() === t.ticker.toUpperCase());
     if (privacy.hiddenTrades.map((x) => x.toUpperCase()).includes(t.ticker.toUpperCase()) || held?.public === false || m?.public === false) return [];
     if (!reveal && !privacy.showHoldings) return [];
     const value = t.quantity * t.price;
+    const c = costsOf(t);
     const cost = t.realizedPnl != null ? value - (t.commission ?? 0) - t.realizedPnl : null;
     const same = (all as Trade[]).filter((x) => x.ticker.toUpperCase() === t.ticker.toUpperCase());
     const dayDiff = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000));
@@ -211,13 +236,19 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       realizedPnl: amt ? t.realizedPnl : undefined,
       realizedReturn: cost != null && cost > 0 ? t.realizedPnl! / cost : undefined,
       priceReturn, status, days,
-      // a fee's share of the trade gives away the trade's size (commissions follow a known schedule): private like amounts
-      feePct: amt && t.commission != null && value > 0 ? t.commission / value : undefined,
+      costPct: c.v > 0 && c.total > 0 ? c.total / c.v : undefined,
+      commissionPct: c.v > 0 && c.commission > 0 ? c.commission / c.v : undefined,
+      fxPct: c.v > 0 && c.fx > 0 ? c.fx / c.v : undefined,
+      cost: amt && c.total > 0 ? c.total / rateOf(t) : undefined,
+      netReturn: t.side === "BUY" && priceReturn != null && c.v > 0 ? ((1 + priceReturn) * c.v) / (c.v + c.total) - 1 : undefined,
       fromPrice: showPrices ? fromPrice : undefined,
       toPrice: showPrices ? toPrice : undefined,
       accent: [held?.accent, (m as { accent?: string } | undefined)?.accent].find((a) => a && /^#[0-9a-f]{3,8}$/i.test(a)),
     })];
   }).reverse();
+  const shownIds2 = new Set(trades.map((t) => t.id));
+  const tc = all.filter((t) => shownIds2.has(t.id)).map(costsOf).reduce((a, c) => ({ v: a.v + c.v, commission: a.commission + c.commission, fx: a.fx + c.fx }), { v: 0, commission: 0, fx: 0 });
+  const tradeCosts = tc.v > 0 && tc.commission + tc.fx > 0 ? { pct: (tc.commission + tc.fx) / tc.v, commissionPct: tc.commission / tc.v, fxPct: tc.fx / tc.v } : null;
 
   const slice = (key: string, label: string, weight: number, value: number, extra: Partial<Slice> = {}): Slice =>
     clean<Slice>({ key, label, weight, value: amt ? value : undefined, ...extra });
@@ -289,6 +320,7 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
     }),
     holdings,
     trades,
+    tradeCosts,
     classes: m.byClass.map((c) => clean({ key: c.key, weight: c.weight, value: amt ? c.value : undefined, returnPct: c.returnPct, count: c.count })),
     allocation: {
       assetClass: m.byClass.map((c) => slice(c.key, c.key, c.weight, c.value)),

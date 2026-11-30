@@ -66,6 +66,18 @@ export interface PortfolioData {
   flows?: CashFlow[];
   /** executed trades (stocks, ETFs, …; not currency conversions), oldest first. Filled by tools/ibkr/flex-update.mjs */
   trades?: Trade[];
+  /** the cost of each currency conversion (commission, in base currency); charged to the same day's trades */
+  fxTrades?: FxCost[];
+}
+
+export interface FxCost {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** e.g. "EUR.USD" */
+  pair?: string;
+  /** commission, base currency */
+  cost: number;
 }
 
 export interface Trade {
@@ -82,8 +94,10 @@ export interface Trade {
   /** per unit, in the trade's currency */
   price: number;
   currency: string;
-  /** commission paid, positive, in the trade's currency */
+  /** commission paid, positive, in the trade's currency (or commissionCurrency) */
   commission?: number;
+  /** when the commission was charged in another currency than the trade's */
+  commissionCurrency?: string;
   /** realised profit/loss of a sale (incl. commissions), in the trade's currency */
   realizedPnl?: number;
   /** units of base currency per 1 unit of the trade's currency, on the trade date */
