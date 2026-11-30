@@ -59,6 +59,18 @@ export interface PortfolioData {
   holdings: Holding[];
   /** month-end history; leave empty if you don't have it — performance charts then show an empty state */
   history: HistoryPoint[];
+  /**
+   * optional dated deposits (+) and withdrawals (−) in base currency, for the money-weighted return.
+   * Filled by tools/ibkr/flex-update.mjs. Without it, flows are dated from the history's month-end points.
+   */
+  flows?: CashFlow[];
+}
+
+export interface CashFlow {
+  /** YYYY-MM-DD */
+  date: string;
+  /** base currency; deposits positive, withdrawals negative */
+  amount: number;
 }
 
 export type JournalKind = "Observation" | "Decision" | "Research" | "Lesson" | "Portfolio update";

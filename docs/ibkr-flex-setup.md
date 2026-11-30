@@ -17,6 +17,9 @@ IBKR renames menus from time to time; if a label below differs slightly, look fo
    - **Cash Report**: Options: tick **Currency Breakout** and **Base Currency Summary**. Fields: Currency, Ending Cash.
    - **Change in NAV**: Fields: From Date, To Date, Starting Value, Deposits & Withdrawals, Ending Value, **TWR**.
    - **Net Asset Value (NAV) in Base**: Fields: Report Date, Total.
+   - **Cash Transactions** (for the money-weighted return): Options **Deposits & Withdrawals**, Level of detail
+     **Detail**. Fields: Currency, FX Rate To Base, Date/Time, Amount, Type, Level of Detail. Optional: without it
+     the site dates deposits from the month-end history, which is less precise.
 5. **Delivery configuration**: Format **XML**, Period **Year to Date**.
 6. **General configuration**: Date format **yyyyMMdd**; leave the rest as default.
 7. **Save**. In the list of Flex Queries, note the **Query ID** (a number) next to `portfolio-site`.

@@ -1,5 +1,5 @@
 import "server-only";
-import type { AssetClass, Holding, PortfolioData } from "./types";
+import type { AssetClass, CashFlow, Holding, PortfolioData } from "./types";
 import { ASSET_CLASSES } from "./types";
 
 /**
@@ -14,7 +14,10 @@ import { ASSET_CLASSES } from "./types";
  *  totalPnl              = totalValue − investedCapital
  *  positionsPnl          = Σ (value − cost) over positions with a cost basis  (unrealised P/L)
  *  otherPnl              = totalPnl − positionsPnl  (fees, FX, interest and anything not in open positions)
- *  totalReturn           = totalPnl / investedCapital
+ *  totalReturn           = totalPnl / investedCapital  (simple return on the money put in)
+ *  mwr                   = money-weighted return (IRR of deposits/withdrawals and today's value), cumulative over
+ *                          the whole period, and the same rate per year. The site shows only the annual rate, and
+ *                          only after a year: over a shorter span, a small early deposit stretches it out of shape
  *  history               = broker month-end history; its final point is valued exactly like totalValue so every chart ends on the headline number
  */
 export interface Position {
@@ -37,12 +40,44 @@ export interface Metrics {
   positionsPnl: number;
   otherPnl: number;
   totalReturn: number | null;
+  mwr: { cumulative: number; annual: number; days: number; exactDates: boolean } | null;
   byClass: { key: AssetClass; value: number; cost: number; weight: number; returnPct: number | null; count: number }[];
   breakdown: (keyOf: (h: Holding) => string | undefined) => { key: string; value: number; weight: number }[];
   history: { date: string; value: number; netContributions: number; twr?: number }[];
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const DAY = 86400000;
+
+/**
+ * Money-weighted return: the constant daily rate r that makes the deposits (−) and today's value (+) net to zero,
+ * i.e. the IRR. Unlike TWR it weights each period by how much money was invested then, so a fee on a €10 account
+ * barely counts once €300 is invested. Returned as the cumulative rate over the period and as an annual rate.
+ */
+export function moneyWeighted(flows: CashFlow[], endValue: number, endDate: string) {
+  const t1 = Date.parse(endDate);
+  const cf = flows.filter((f) => Math.abs(f.amount) > 1e-9 && Date.parse(f.date) <= t1);
+  if (!cf.length || !(endValue > 0)) return null;
+  const t0 = Math.min(...cf.map((f) => Date.parse(f.date)));
+  const days = Math.max(1, (t1 - t0) / DAY);
+  // NPV at the end date: Σ flow × (1+r)^(days until end) − endValue = 0
+  const npv = (r: number) => sum(cf.map((f) => f.amount * Math.pow(1 + r, (t1 - Date.parse(f.date)) / DAY))) - endValue;
+  let lo = -0.05, hi = 0.05; // daily rate bounds (±5 % per day is far beyond any real outcome)
+  if (npv(lo) * npv(hi) > 0) return null;
+  for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (npv(lo) * npv(mid) <= 0) hi = mid; else lo = mid; }
+  const r = (lo + hi) / 2;
+  return { cumulative: Math.pow(1 + r, days) - 1, annual: Math.pow(1 + r, 365.25) - 1, days };
+}
+
+/** deposits from the month-end history: each change in net deposits, dated mid-way between the two points */
+function flowsFromHistory(history: { date: string; netContributions: number }[]): CashFlow[] {
+  return history.map((p, i) => {
+    const prev = history[i - 1];
+    const amount = p.netContributions - (prev?.netContributions ?? 0);
+    const date = prev ? new Date((Date.parse(prev.date) + Date.parse(p.date)) / 2).toISOString().slice(0, 10) : p.date;
+    return { date, amount };
+  });
+}
 
 let cached: Metrics | null = null;
 
@@ -97,10 +132,16 @@ export function computeMetrics(data: PortfolioData): Metrics {
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([key, value]) => ({ key, value, weight: value / denom }));
   };
 
+  // money-weighted: the broker's dated flows when they account for every deposit, otherwise the history's
+  const exact = !!data.flows?.length && Math.abs(sum(data.flows.map((f) => f.amount)) - investedCapital) <= 0.01 * Math.max(1, investedCapital);
+  const flows = exact ? data.flows! : last ? flowsFromHistory(history) : [];
+  const mw = moneyWeighted(flows, totalValue, data.asOf);
+
   cached = {
     data, positions, totalValue, costBasis, investedCapital, investedSource,
     totalPnl, positionsPnl, otherPnl: totalPnl - positionsPnl,
     totalReturn: investedCapital > 0 ? totalPnl / investedCapital : null,
+    mwr: mw && { cumulative: mw.cumulative, annual: mw.annual, days: mw.days, exactDates: exact },
     byClass, breakdown, history,
   };
   return cached;

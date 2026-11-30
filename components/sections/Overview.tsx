@@ -24,7 +24,8 @@ export default function Overview({ view }: { view: PublicView }) {
     stats.push({ label: "Profit / loss", node: <Ticker value={s.pnl!} kind="moneySigned" currency={cur} className={s.pnl! >= 0 ? "text-gain" : "text-loss"} />, hint: "Portfolio value − invested capital" });
   }
   if (ret != null) stats.push({ label: "Total return", node: <Ticker value={ret} kind="pctSigned" className={ret >= 0 ? "text-gain" : "text-loss"} />, hint: "Profit / loss ÷ invested capital" });
-  if (perf) stats.push({ label: "Time-weighted return", node: <Ticker value={perf.twr} kind="pctSigned" className={perf.twr >= 0 ? "text-gain" : "text-loss"} />, hint: "Ignores the timing of deposits" });
+  if (s.mwrAnnualised != null) stats.push({ label: "Money-weighted return", node: <Ticker value={s.mwrAnnualised} kind="pctSigned" className={s.mwrAnnualised >= 0 ? "text-gain" : "text-loss"} />, hint: "Per year, what my deposits actually earned" });
+  if (perf) stats.push({ label: "Time-weighted return", node: <Ticker value={perf.twr} kind="pctSigned" className={perf.twr >= 0 ? "text-gain" : "text-loss"} />, hint: "Each period counts equally, whatever its size" });
   if (s.positions) stats.push({ label: "Positions", node: <span className="tnum">{s.positions}</span>, hint: `Across ${s.classes} asset classes` });
   const recon = amounts && s.positionsPnl != null && s.otherPnl != null && Math.abs(s.otherPnl) >= 0.005;
 

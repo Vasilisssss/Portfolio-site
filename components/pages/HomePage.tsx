@@ -151,7 +151,7 @@ export default function HomePage({ view, owner = false }: { view: PublicView; ow
                   Returns, <em>not deposits.</em>
                 </SectionHead>
                 {perf ? (
-                  <Performance perf={perf} holdings={view.holdings} amounts={view.showAmounts} currency={cur} />
+                  <Performance perf={perf} holdings={view.holdings} amounts={view.showAmounts} currency={cur} totalReturn={view.summary.returnPct} mwrAnnualised={view.summary.mwrAnnualised} />
                 ) : (
                   <p className="glass rounded-[24px] p-10 text-mute">Performance appears once month-end history is added (see data/README.md).</p>
                 )}

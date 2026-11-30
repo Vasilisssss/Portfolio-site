@@ -350,10 +350,15 @@ function HoldingBars({ holdings }: { holdings: PublicHolding[] }) {
   );
 }
 
-export default function Performance({ perf, holdings, amounts, currency }: { perf: Perf; holdings: PublicHolding[]; amounts: boolean; currency: string }) {
+export default function Performance({ perf, holdings, amounts, currency, totalReturn = null, mwrAnnualised = null }: {
+  perf: Perf; holdings: PublicHolding[]; amounts: boolean; currency: string;
+  totalReturn?: number | null; mwrAnnualised?: number | null;
+}) {
   const kpis = [
+    ...(totalReturn != null ? [{ label: "Total return", v: pct(totalReturn, true), tone: totalReturn }] : []),
+    ...(mwrAnnualised != null ? [{ label: "Money-weighted, per year", v: pct(mwrAnnualised, true), tone: mwrAnnualised }] : []),
     { label: "Time-weighted return", v: pct(perf.twr, true), tone: perf.twr },
-    ...(perf.annualised != null ? [{ label: "Annualised", v: pct(perf.annualised, true), tone: perf.annualised }] : []),
+    ...(perf.annualised != null ? [{ label: "Time-weighted, annualised", v: pct(perf.annualised, true), tone: perf.annualised }] : []),
     ...(perf.netDeposits != null ? [{ label: "Invested capital", v: money(perf.netDeposits, currency), tone: 0 }] : []),
     ...(perf.marketGain != null ? [{ label: "Profit / loss", v: (perf.marketGain >= 0 ? "+" : "") + money(perf.marketGain, currency), tone: perf.marketGain }] : []),
     { label: `Best month · ${monthYear(perf.best.date)}`, v: pct(perf.best.r, true), tone: perf.best.r },
@@ -370,9 +375,11 @@ export default function Performance({ perf, holdings, amounts, currency }: { per
         ))}
       </Assemble>
       <p className="max-w-[720px] text-[13px] leading-[1.7] text-mute">
+        {totalReturn != null && "Total return is profit or loss divided by the money I put in. "}
+        {mwrAnnualised != null && "Money-weighted return is the yearly rate my deposits actually earned (an IRR): each period counts in proportion to the money invested in it. "}
         {perf.method === "broker"
-          ? "Returns are the time-weighted returns reported by my broker: money I deposit or withdraw never counts as performance."
-          : "Returns are time-weighted (monthly Modified Dietz, chained): money I deposit or withdraw never counts as performance."}
+          ? "Time-weighted return is the one reported by my broker: it ignores when and how much I deposited, so each period counts equally however small the account was. The chart and monthly figures below are time-weighted."
+          : "Time-weighted return (monthly Modified Dietz, chained) ignores when and how much I deposited, so each period counts equally however small the account was. The chart and monthly figures below are time-weighted."}
         {amounts && " The shaded band shows what I put in; everything above it is market gain."}
       </p>
       <MainChart perf={perf} amounts={amounts} currency={currency} />

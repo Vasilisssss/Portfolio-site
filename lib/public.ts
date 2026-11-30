@@ -55,6 +55,11 @@ export interface PublicView {
     positionsPnl?: number;
     otherPnl?: number;
     returnPct: number | null;
+    /**
+     * annualised money-weighted return (IRR), only once the first deposit is a year old: over shorter spans a small
+     * early deposit stretches the figure out of shape (e.g. €10 for 9 months, then €300 for 2 weeks)
+     */
+    mwrAnnualised: number | null;
     positions: number;
     classes: number;
   };
@@ -180,6 +185,7 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       positionsPnl: amt ? m.positionsPnl : undefined,
       otherPnl: amt ? m.otherPnl : undefined,
       returnPct: m.totalReturn,
+      mwrAnnualised: m.mwr && m.mwr.days >= 365 ? m.mwr.annual : null,
       positions: privacy.showHoldings ? m.positions.length : 0,
       classes: m.byClass.length,
     }),
