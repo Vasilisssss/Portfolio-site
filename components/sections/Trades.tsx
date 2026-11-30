@@ -158,6 +158,7 @@ export default function Trades({ trades }: { trades: PublicTrade[] }) {
   const sells = trades.length - buys.length;
   const scored = trades.map((t) => ({ t, r: outcome(t).r })).filter((x): x is { t: PublicTrade; r: number } => x.r != null);
   const best = [...scored].sort((a, b) => b.r - a.r)[0];
+  const worst = [...scored].sort((a, b) => a.r - b.r)[0];
   const priced = buys.filter((t) => t.priceReturn != null);
   const fees = trades.filter((t) => t.feePct != null).map((t) => t.feePct!);
   const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
@@ -165,7 +166,8 @@ export default function Trades({ trades }: { trades: PublicTrade[] }) {
     { label: "Trades", v: String(trades.length), hint: `${buys.length} buy${buys.length === 1 ? "" : "s"} · ${sells} sell${sells === 1 ? "" : "s"} · ${new Set(trades.map((t) => t.ticker)).size} instruments` },
     ...(priced.length ? [{ label: "Buys in profit", v: `${priced.filter((t) => t.priceReturn! > 0).length} of ${priced.length}`, hint: "Price today, or when sold, against the price paid" }] : []),
     ...(best ? [{ label: "Best trade", v: `${best.t.ticker} ${pct(best.r, true)}`, hint: best.t.side === "BUY" ? (best.t.status === "open" ? "Still held" : "Since sold") : "Sale, after fees", r: best.r }] : []),
-    ...(fees.length ? [{ label: "Typical fee", v: pct(median(fees), false, median(fees) < 0.01 ? 2 : 1), hint: "Median commission as a share of the trade" }] : []),
+    ...(fees.length ? [{ label: "Typical fee", v: pct(median(fees), false, median(fees) < 0.01 ? 2 : 1), hint: "Median commission as a share of the trade" }]
+      : worst && worst !== best ? [{ label: "Worst trade", v: `${worst.t.ticker} ${pct(worst.r, true)}`, hint: worst.t.side === "BUY" ? (worst.t.status === "open" ? "Still held" : "Since sold") : "Sale, after fees", r: worst.r }] : []),
   ];
 
   useGSAP(() => {

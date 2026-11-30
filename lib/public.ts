@@ -62,7 +62,7 @@ export interface PublicTrade {
   status?: "open" | "closed";
   /** days the money was in: buy → today (open) or → sale (closed); for a sale, first buy → sale */
   days?: number;
-  /** commission as a share of the trade's size */
+  /** commission as a share of the trade's size — only with amounts, since it reveals the trade's size */
   feePct?: number;
   /** the two ends of the price move behind priceReturn (only when prices are public) */
   fromPrice?: number;
@@ -211,7 +211,8 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       realizedPnl: amt ? t.realizedPnl : undefined,
       realizedReturn: cost != null && cost > 0 ? t.realizedPnl! / cost : undefined,
       priceReturn, status, days,
-      feePct: t.commission != null && value > 0 ? t.commission / value : undefined,
+      // a fee's share of the trade gives away the trade's size (commissions follow a known schedule): private like amounts
+      feePct: amt && t.commission != null && value > 0 ? t.commission / value : undefined,
       fromPrice: showPrices ? fromPrice : undefined,
       toPrice: showPrices ? toPrice : undefined,
       accent: [held?.accent, (m as { accent?: string } | undefined)?.accent].find((a) => a && /^#[0-9a-f]{3,8}$/i.test(a)),
