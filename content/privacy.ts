@@ -22,12 +22,15 @@ export const privacy = {
    */
   holdingsMode: "all" as "all" | "selected",
   selected: [] as string[],
+  /** tickers whose trades are never shown (trades of holdings marked `public: false` are hidden too) */
+  hiddenTrades: [] as string[],
   /** turn whole sections on or off */
   sections: {
     overview: true,
     investments: true,
     allocation: true,
     performance: true,
+    trades: true,
     strategy: true,
     journal: true,
     experience: true,

@@ -32,7 +32,7 @@ Next.js 16 (App Router, **static export**) · TypeScript · Tailwind CSS 4 · We
 
 ## Sections
 
-01 Overview · 02 My investments (one page per holding) · 03 Asset allocation · 04 Performance · Investment strategy · Experience · About
+01 Overview · 02 My investments (one page per holding) · 03 Asset allocation · 04 Performance · 05 Trades · Investment strategy · Experience · About
 
 ## Where things live
 
@@ -50,6 +50,9 @@ Next.js 16 (App Router, **static export**) · TypeScript · Tailwind CSS 4 · We
 - **Invested capital**: net deposits (deposits − withdrawals) from the history; cost basis is used only when there is no history.
 - **Profit / loss**: total value − invested capital. It splits into *open positions* (Σ value − cost basis) and *fees, FX & cash*.
 - **Total return**: profit / loss ÷ invested capital.
+- **Money-weighted return**: the IRR of the deposits/withdrawals and today's value, per year. Shown only once the first
+  deposit is a year old: over a shorter span a small early deposit stretches it out of shape. Uses the dated `flows` written by the IBKR update when they add up
+  to net deposits; otherwise deposits are dated mid-way between the month-end history points.
 - **Time-weighted return**: from the broker (`twr` on history points); otherwise Modified Dietz. Deposits never count as performance.
 - The last history point is valued exactly like the headline total, so every chart ends on the same number.
 

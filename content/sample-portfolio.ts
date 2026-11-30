@@ -1,4 +1,4 @@
-import type { Holding, HistoryPoint, PortfolioData } from "@/lib/types";
+import type { Holding, HistoryPoint, PortfolioData, Trade } from "@/lib/types";
 import { mulberry32 } from "@/lib/random";
 
 /**
@@ -54,6 +54,17 @@ function sampleHistory(): HistoryPoint[] {
   return raw.map((p) => ({ ...p, value: p.netContributions * Math.pow(Math.max(p.value / p.netContributions, 0.01), k) }));
 }
 
+const trades: Trade[] = [
+  { id: "s1", date: "2020-11-10", ticker: "SWEQ", side: "BUY", quantity: 200, price: 76.1, currency: "USD", commission: 1 },
+  { id: "s2", date: "2021-03-15", ticker: "EXTC", side: "BUY", quantity: 40, price: 142.5, currency: "USD", commission: 1 },
+  { id: "s3", date: "2021-08-19", ticker: "SEMK", side: "BUY", quantity: 300, price: 41.2, currency: "USD", commission: 1 },
+  { id: "s4", date: "2022-02-07", ticker: "SOLD", description: "SAMPLE SOLD POSITION INC", side: "BUY", quantity: 30, price: 50, currency: "USD", commission: 1 },
+  { id: "s5", date: "2022-06-02", ticker: "EXHL", side: "BUY", quantity: 120, price: 38.1, currency: "EUR", commission: 1.25 },
+  { id: "s6", date: "2023-04-12", ticker: "ST29", side: "BUY", quantity: 25, price: 970, currency: "USD", commission: 2 },
+  { id: "s7", date: "2024-01-22", ticker: "SOLD", description: "SAMPLE SOLD POSITION INC", side: "SELL", quantity: 30, price: 61.4, currency: "USD", commission: 1, realizedPnl: 340 },
+  { id: "s8", date: "2024-09-03", ticker: "SWEQ", side: "BUY", quantity: 60, price: 86.9, currency: "USD", commission: 1 },
+];
+
 export const samplePortfolio: PortfolioData = {
   sample: true,
   baseCurrency: "USD",
@@ -61,4 +72,5 @@ export const samplePortfolio: PortfolioData = {
   asOf: "2026-10-31",
   holdings,
   history: sampleHistory(),
+  trades,
 };

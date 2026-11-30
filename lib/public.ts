@@ -35,6 +35,26 @@ export interface PublicHolding {
   pnl?: number;
 }
 
+export interface PublicTrade {
+  id: string;
+  /** YYYY-MM-DD, or YYYY-MM when purchase dates are private */
+  date: string;
+  ticker: string;
+  name: string;
+  /** link target when the position is on the site */
+  holdingId?: string;
+  side: "BUY" | "SELL";
+  currency: string;
+  price?: number;
+  quantity?: number;
+  /** quantity × price, in the trade's currency */
+  value?: number;
+  commission?: number;
+  realizedPnl?: number;
+  /** a sale's realised return on its cost (incl. commissions); a percentage, so shown even when amounts are private */
+  realizedReturn?: number;
+}
+
 export interface Slice { key: string; label: string; weight: number; value?: number; undisclosed?: boolean }
 export interface PerfPoint { date: string; index: number; value?: number; contributions?: number }
 
@@ -55,10 +75,16 @@ export interface PublicView {
     positionsPnl?: number;
     otherPnl?: number;
     returnPct: number | null;
+    /**
+     * annualised money-weighted return (IRR), only once the first deposit is a year old: over shorter spans a small
+     * early deposit stretches the figure out of shape (e.g. €10 for 9 months, then €300 for 2 weeks)
+     */
+    mwrAnnualised: number | null;
     positions: number;
     classes: number;
   };
   holdings: PublicHolding[];
+  trades: PublicTrade[];
   classes: { key: AssetClass; weight: number; value?: number; returnPct: number | null; count: number }[];
   allocation: { assetClass: Slice[]; investment: Slice[]; geography: Slice[]; industry: Slice[]; currency: Slice[] };
   performance: null | {
@@ -116,6 +142,38 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       });
     });
 
+  // trades: named after the holding (or a data/holdings.json entry with the same ticker), else the broker's description
+  const meta = (() => {
+    const f = path.join(process.cwd(), "data", "holdings.json");
+    if (!fs.existsSync(f)) return [] as { id: string; name?: string; ticker?: string; public?: boolean }[];
+    return Object.entries(JSON.parse(fs.readFileSync(f, "utf8")) as Record<string, { name?: string; ticker?: string; public?: boolean }>)
+      .filter(([, v]) => v && typeof v === "object").map(([id, v]) => ({ id, ...v }));
+  })();
+  const shownIds = new Set(holdings.map((h) => h.id));
+  const titleCase = (d: string) => d.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+  const trades: PublicTrade[] = !privacy.sections.trades ? [] : (data.trades ?? []).flatMap((t) => {
+    const held = data.holdings.find((h) => h.ticker?.toUpperCase() === t.ticker.toUpperCase());
+    const m = meta.find((x) => x.ticker?.toUpperCase() === t.ticker.toUpperCase());
+    if (privacy.hiddenTrades.map((x) => x.toUpperCase()).includes(t.ticker.toUpperCase()) || held?.public === false || m?.public === false) return [];
+    if (!reveal && !privacy.showHoldings) return [];
+    const value = t.quantity * t.price;
+    const cost = t.realizedPnl != null ? value - (t.commission ?? 0) - t.realizedPnl : null;
+    return [clean<PublicTrade>({
+      id: t.id,
+      date: reveal || privacy.showPurchaseDates ? t.date : t.date.slice(0, 7),
+      ticker: t.ticker,
+      name: held?.name ?? m?.name ?? (t.description ? titleCase(t.description) : t.ticker),
+      holdingId: held && shownIds.has(held.id) ? held.id : undefined,
+      side: t.side, currency: t.currency,
+      price: showPrices ? t.price : undefined,
+      quantity: showQuantities ? t.quantity : undefined,
+      value: amt ? value : undefined,
+      commission: amt ? t.commission : undefined,
+      realizedPnl: amt ? t.realizedPnl : undefined,
+      realizedReturn: cost != null && cost > 0 ? t.realizedPnl! / cost : undefined,
+    })];
+  }).reverse();
+
   const slice = (key: string, label: string, weight: number, value: number, extra: Partial<Slice> = {}): Slice =>
     clean<Slice>({ key, label, weight, value: amt ? value : undefined, ...extra });
 
@@ -171,7 +229,7 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
     updatedAt: data.updatedAt,
     baseCurrency: data.baseCurrency,
     showAmounts: amt,
-    sections: { ...privacy.sections, investments: privacy.sections.investments && privacy.showHoldings },
+    sections: { ...privacy.sections, investments: privacy.sections.investments && privacy.showHoldings, trades: privacy.sections.trades && trades.length > 0 },
     summary: clean({
       value: amt ? m.totalValue : undefined,
       invested: amt ? m.investedCapital : undefined,
@@ -180,10 +238,12 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       positionsPnl: amt ? m.positionsPnl : undefined,
       otherPnl: amt ? m.otherPnl : undefined,
       returnPct: m.totalReturn,
+      mwrAnnualised: m.mwr && m.mwr.days >= 365 ? m.mwr.annual : null,
       positions: privacy.showHoldings ? m.positions.length : 0,
       classes: m.byClass.length,
     }),
     holdings,
+    trades,
     classes: m.byClass.map((c) => clean({ key: c.key, weight: c.weight, value: amt ? c.value : undefined, returnPct: c.returnPct, count: c.count })),
     allocation: {
       assetClass: m.byClass.map((c) => slice(c.key, c.key, c.weight, c.value)),

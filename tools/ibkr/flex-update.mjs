@@ -81,13 +81,42 @@ export function parseStatement(xml) {
   if (!cashRow) throw new Error("the statement has no Cash Report base summary (add Cash Report to the Flex Query)");
   const daily = rows(xml, "EquitySummaryByReportDateInBase").map((r) => ({ date: isoDate(r.reportDate), total: num(r.total) })).filter((r) => r.date && r.total != null);
   const st = rows(xml, "FlexStatement")[0] ?? {};
+  // dated deposits and withdrawals (optional "Cash Transactions" section), in base currency, one entry per day
+  const cashTx = rows(xml, "CashTransaction");
+  const byDay = new Map();
+  for (const c of cashTx) {
+    if (!/deposit|withdraw/i.test(c.type ?? "") || (c.levelOfDetail && c.levelOfDetail.toUpperCase() !== "DETAIL")) continue;
+    const date = isoDate(c.dateTime ?? c.reportDate ?? c.settleDate), amt = num(c.amount);
+    if (!date || amt == null) continue;
+    const base = c.currency === "BASE_SUMMARY" ? amt : amt * (num(c.fxRateToBase) ?? 1);
+    byDay.set(date, (byDay.get(date) ?? 0) + base);
+  }
+  // executed trades (optional "Trades" section): one row per execution; currency conversions are left out
+  const tradeRows = rows(xml, "Trade").filter((t) => (t.assetCategory ?? "") !== "CASH" && (!t.levelOfDetail || /EXECUTION/i.test(t.levelOfDetail)));
+  const trades = tradeRows.map((t) => {
+    const qty = num(t.quantity), price = num(t.tradePrice), comm = num(t.ibCommission), pnl = num(t.fifoPnlRealized), fx = num(t.fxRateToBase);
+    const side = (t.buySell ?? (qty < 0 ? "SELL" : "BUY")).toUpperCase().startsWith("S") ? "SELL" : "BUY";
+    return {
+      id: String(t.tradeID || t.transactionID || t.ibExecID || ""),
+      date: isoDate(t.tradeDate ?? t.dateTime),
+      ticker: String(t.symbol ?? "").split(/\s|@/)[0],
+      ...(t.description ? { description: t.description } : {}),
+      side, quantity: Math.abs(qty ?? 0), price, currency: t.currency,
+      ...(comm != null && comm !== 0 ? { commission: Math.abs(comm) } : {}),
+      ...(side === "SELL" && pnl != null ? { realizedPnl: pnl } : {}),
+      ...(fx != null ? { fxRateToBase: fx } : {}),
+    };
+  }).filter((t) => t.id && t.date && t.ticker && t.quantity > 0 && t.price != null && t.currency);
+
   return {
+    trades: xml.includes("<Trades") ? trades : null,
     statements: rows(xml, "FlexStatement").length,
     fromDate: isoDate(nav.fromDate ?? st.fromDate),
     toDate: isoDate(nav.toDate ?? st.toDate),
     endingValue: num(nav.endingValue),
     deposits: num(nav.depositsWithdrawals) ?? 0,
     twrRaw: num(nav.twr),
+    flows: cashTx.length ? [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, amount]) => ({ date, amount: round(amount, 6) })) : null,
     cash: num(cashRow.endingCash),
     positions: positions.map((p) => ({
       symbol: String(p.symbol ?? "").split(/\s|@/)[0],
@@ -210,6 +239,27 @@ export function update(pf, s, { acceptChanges = false, force = false } = {}) {
   if (last && Math.abs(netContributions - last.netContributions) > 0.01) {
     const msg = `Net deposits changed (a deposit or withdrawal).`;
     if (acceptChanges) notes.push(msg); else review.push(`${msg} Re-run without --hold-changes once checked.`);
+  }
+
+  // dated deposits for the money-weighted return: the statement's own (exact) when it has Cash Transactions;
+  // otherwise a change in net deposits is dated on the day it is first seen (the update runs daily)
+  const flows0 = (next.flows ?? []).filter((f) => f.date < s.fromDate);
+  if (s.flows) {
+    const all = [...flows0, ...s.flows];
+    const sum = all.reduce((t, f) => t + f.amount, 0);
+    if (Math.abs(sum - netContributions) <= 0.01 * Math.max(1, Math.abs(netContributions))) next.flows = all;
+    else notes.push("Cash Transactions do not add up to the net deposits; kept the previous deposit dates.");
+  } else if (Math.abs(netContributions - (last?.netContributions ?? 0)) > 0.01 && (next.flows?.length || !last)) {
+    next.flows = [...(next.flows ?? []), { date: s.toDate, amount: round(netContributions - (last?.netContributions ?? 0), 6) }];
+  }
+
+  // trades: this year's come from the statement (it covers the year to date); earlier years are kept
+  if (s.trades) {
+    const t0 = (next.trades ?? []).filter((t) => t.date < s.fromDate);
+    const all = [...t0, ...s.trades.map((t) => ({ ...t, ticker: canonical(t.ticker) }))].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    const added = all.length - (next.trades?.length ?? 0);
+    if (added > 0) notes.push(`${added} new trade${added === 1 ? "" : "s"} recorded.`);
+    next.trades = all;
   }
 
   // cumulative time-weighted return. Flex reports TWR either as a fraction or in percent: take the reading that
