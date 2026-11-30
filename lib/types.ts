@@ -64,6 +64,30 @@ export interface PortfolioData {
    * Filled by tools/ibkr/flex-update.mjs. Without it, flows are dated from the history's month-end points.
    */
   flows?: CashFlow[];
+  /** executed trades (stocks, ETFs, …; not currency conversions), oldest first. Filled by tools/ibkr/flex-update.mjs */
+  trades?: Trade[];
+}
+
+export interface Trade {
+  /** broker trade id */
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  ticker: string;
+  /** the broker's description, e.g. "ALPHABET INC-CL C" (the site prefers the holding's own name) */
+  description?: string;
+  side: "BUY" | "SELL";
+  /** units, always positive */
+  quantity: number;
+  /** per unit, in the trade's currency */
+  price: number;
+  currency: string;
+  /** commission paid, positive, in the trade's currency */
+  commission?: number;
+  /** realised profit/loss of a sale (incl. commissions), in the trade's currency */
+  realizedPnl?: number;
+  /** units of base currency per 1 unit of the trade's currency, on the trade date */
+  fxRateToBase?: number;
 }
 
 export interface CashFlow {

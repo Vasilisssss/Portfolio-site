@@ -6,6 +6,7 @@ const ALL = [
   { key: "investments", label: "Investments", href: "/#investments" },
   { key: "allocation", label: "Allocation", href: "/#allocation" },
   { key: "performance", label: "Performance", href: "/#performance" },
+  { key: "trades", label: "Trades", href: "/#trades" },
   { key: "strategy", label: "Strategy", href: "/#strategy" },
   { key: "journal", label: "Journal", href: "/#journal" },
   { key: "experience", label: "Experience", href: "/#experience" },

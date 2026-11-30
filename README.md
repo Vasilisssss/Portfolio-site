@@ -32,7 +32,7 @@ Next.js 16 (App Router, **static export**) · TypeScript · Tailwind CSS 4 · We
 
 ## Sections
 
-01 Overview · 02 My investments (one page per holding) · 03 Asset allocation · 04 Performance · Investment strategy · Experience · About
+01 Overview · 02 My investments (one page per holding) · 03 Asset allocation · 04 Performance · 05 Trades · Investment strategy · Experience · About
 
 ## Where things live
 

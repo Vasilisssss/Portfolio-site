@@ -91,7 +91,25 @@ export function parseStatement(xml) {
     const base = c.currency === "BASE_SUMMARY" ? amt : amt * (num(c.fxRateToBase) ?? 1);
     byDay.set(date, (byDay.get(date) ?? 0) + base);
   }
+  // executed trades (optional "Trades" section): one row per execution; currency conversions are left out
+  const tradeRows = rows(xml, "Trade").filter((t) => (t.assetCategory ?? "") !== "CASH" && (!t.levelOfDetail || /EXECUTION/i.test(t.levelOfDetail)));
+  const trades = tradeRows.map((t) => {
+    const qty = num(t.quantity), price = num(t.tradePrice), comm = num(t.ibCommission), pnl = num(t.fifoPnlRealized), fx = num(t.fxRateToBase);
+    const side = (t.buySell ?? (qty < 0 ? "SELL" : "BUY")).toUpperCase().startsWith("S") ? "SELL" : "BUY";
+    return {
+      id: String(t.tradeID || t.transactionID || t.ibExecID || ""),
+      date: isoDate(t.tradeDate ?? t.dateTime),
+      ticker: String(t.symbol ?? "").split(/\s|@/)[0],
+      ...(t.description ? { description: t.description } : {}),
+      side, quantity: Math.abs(qty ?? 0), price, currency: t.currency,
+      ...(comm != null && comm !== 0 ? { commission: Math.abs(comm) } : {}),
+      ...(side === "SELL" && pnl != null ? { realizedPnl: pnl } : {}),
+      ...(fx != null ? { fxRateToBase: fx } : {}),
+    };
+  }).filter((t) => t.id && t.date && t.ticker && t.quantity > 0 && t.price != null && t.currency);
+
   return {
+    trades: xml.includes("<Trades") ? trades : null,
     statements: rows(xml, "FlexStatement").length,
     fromDate: isoDate(nav.fromDate ?? st.fromDate),
     toDate: isoDate(nav.toDate ?? st.toDate),
@@ -233,6 +251,15 @@ export function update(pf, s, { acceptChanges = false, force = false } = {}) {
     else notes.push("Cash Transactions do not add up to the net deposits; kept the previous deposit dates.");
   } else if (Math.abs(netContributions - (last?.netContributions ?? 0)) > 0.01 && (next.flows?.length || !last)) {
     next.flows = [...(next.flows ?? []), { date: s.toDate, amount: round(netContributions - (last?.netContributions ?? 0), 6) }];
+  }
+
+  // trades: this year's come from the statement (it covers the year to date); earlier years are kept
+  if (s.trades) {
+    const t0 = (next.trades ?? []).filter((t) => t.date < s.fromDate);
+    const all = [...t0, ...s.trades.map((t) => ({ ...t, ticker: canonical(t.ticker) }))].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    const added = all.length - (next.trades?.length ?? 0);
+    if (added > 0) notes.push(`${added} new trade${added === 1 ? "" : "s"} recorded.`);
+    next.trades = all;
   }
 
   // cumulative time-weighted return. Flex reports TWR either as a fraction or in percent: take the reading that

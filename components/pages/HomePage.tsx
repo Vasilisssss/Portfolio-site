@@ -8,6 +8,7 @@ import Performance from "@/components/sections/Performance";
 import Strategy from "@/components/sections/Strategy";
 import About from "@/components/sections/About";
 import Experience from "@/components/sections/Experience";
+import Trades from "@/components/sections/Trades";
 import SectionHead from "@/components/ui/SectionHead";
 import SampleBadge from "@/components/ui/SampleBadge";
 import Marquee, { type MarqueeItem } from "@/components/ui/Marquee";
@@ -142,7 +143,7 @@ export default function HomePage({ view, owner = false }: { view: PublicView; ow
             { value: pct(perf.twr, true), label: "Time-weighted return", tone: tone(perf.twr), count: { value: perf.twr, kind: "pctSigned" } },
             { value: period, label: "Period" },
           ] : []}
-          note="Measured month by month and time-weighted, so the money I deposit or withdraw never counts as performance." />
+          note="Measured month by month and time-weighted, so the money I deposit or withdraw never counts as performance, followed by every trade I have made." />
         <Stack>
           {on.performance && (
             <Sheet id="performance" aria-labelledby="performance-title">
@@ -156,6 +157,17 @@ export default function HomePage({ view, owner = false }: { view: PublicView; ow
                   <p className="glass rounded-[24px] p-10 text-mute">Performance appears once month-end history is added (see data/README.md).</p>
                 )}
                 <Rise><p className="font-mono text-[11px] tracking-[0.06em] text-mute">Data as of {dateLong(view.asOf)}{view.source ? ` · ${view.source}` : ""}.</p></Rise>
+              </section>
+            </Sheet>
+          )}
+          {on.trades && (
+            <Sheet id="trades" aria-labelledby="trades-title">
+              <section className="container-x relative flex flex-col gap-14 py-24">
+                <SectionHead index="05" eyebrow="Trades" id="trades-title"
+                  aside={<Rise><p className="max-w-[320px] text-sm leading-[1.7] text-mute">Every buy and sell I have made, as my broker recorded it.</p></Rise>}>
+                  Every move, <em>on the record.</em>
+                </SectionHead>
+                <Trades trades={view.trades} />
               </section>
             </Sheet>
           )}
