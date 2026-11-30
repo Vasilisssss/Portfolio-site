@@ -14,22 +14,24 @@ const ZERO = 0.0005;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const tone = (r: number) => (r > ZERO ? "text-gain" : r < -ZERO ? "text-loss" : "text-graphite-2");
 const span = (d: number) => (d >= 730 ? `${(d / 365.25).toFixed(1)} years` : d >= 60 ? `${Math.round(d / 30.44)} months` : `${d} day${d === 1 ? "" : "s"}`);
-const feeText = (t: PublicTrade) =>
-  t.commission != null ? `${money(t.commission, t.currency)}${t.feePct != null ? ` (${pct(t.feePct)})` : ""}` : t.feePct != null ? pct(t.feePct, false, t.feePct < 0.01 ? 2 : 1) : null;
+const pctFine = (r: number) => pct(r, false, r < 0.01 ? 2 : 1);
 const initialOf = (name: string) => (name.match(/\p{L}|\p{N}/u)?.[0] ?? "·").toUpperCase();
 
 /** the figure that tells a trade's story, and the line under it */
 function outcome(t: PublicTrade): { r?: number; sub?: string } {
   if (t.side === "SELL") {
     const parts = [
-      t.realizedReturn != null ? "after fees" : null,
+      t.realizedReturn != null ? "after costs" : null,
       t.realizedReturn != null && t.priceReturn != null ? `price ${pct(t.priceReturn, true)}` : null,
       t.days != null ? `held ${span(t.days)}` : null,
     ].filter(Boolean);
     return { r: t.realizedReturn ?? t.priceReturn, sub: parts.join(" · ") };
   }
   if (t.priceReturn == null) return {};
-  return { r: t.priceReturn, sub: t.status === "open" ? `since buy · ${span(t.days ?? 0)}` : `sold after ${span(t.days ?? 0)}` };
+  const held = t.status === "open" ? `${span(t.days ?? 0)} held` : `sold after ${span(t.days ?? 0)}`;
+  return t.netReturn != null && t.costPct != null
+    ? { r: t.netReturn, sub: `after costs · price ${pct(t.priceReturn, true)} · ${held}` }
+    : { r: t.priceReturn, sub: `price · ${held}` };
 }
 
 /**
@@ -54,13 +56,29 @@ function MoveBar({ t, scale }: { t: PublicTrade; scale: number }) {
           <span className={`absolute left-1/2 top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[#0e1012] ${up ? "bg-[#d9c09b]" : "bg-[#d99a91]"}`} />
         </span>
       </div>
-      {t.fromPrice != null && t.toPrice != null && (
-        <div className="tnum flex justify-between gap-3 text-[11px] tracking-[0.04em] text-mute">
-          <span>{t.side === "SELL" ? "Avg cost" : "Paid"} <span className="text-graphite-2">{money(t.fromPrice, t.currency)}</span></span>
-          <span>{sold ? "Sold" : "Now"} <span className="text-graphite-2">{money(t.toPrice, t.currency)}</span></span>
-        </div>
-      )}
+      <div className="tnum flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] tracking-[0.04em] text-mute">
+        {t.fromPrice != null && t.toPrice != null ? (
+          <span>{t.side === "SELL" ? "Avg cost" : "Paid"} <span className="text-graphite-2">{money(t.fromPrice, t.currency)}</span> → {sold ? "sold" : "now"} <span className="text-graphite-2">{money(t.toPrice, t.currency)}</span></span>
+        ) : (
+          <span>Price {pct(r, true)}</span>
+        )}
+        <Costs t={t} />
+      </div>
     </div>
+  );
+}
+
+/** every cost of the trade, as a share of its size: the commission, and the currency conversion that paid for it */
+function Costs({ t }: { t: PublicTrade }) {
+  if (t.costPct == null) return <span>No costs</span>;
+  const parts = [t.commissionPct != null && `commission ${pctFine(t.commissionPct)}`, t.fxPct != null && `FX ${pctFine(t.fxPct)}`].filter(Boolean);
+  return (
+    <span>
+      Costs <span className="text-graphite-2">{pctFine(t.costPct)}</span>
+      {t.cost != null && <> ({money(t.cost, t.currency)})</>}
+      {parts.length > 1 && <> · {parts.join(" + ")}</>}
+      {parts.length === 1 && <> · {String(parts[0]).split(" ")[0]}</>}
+    </span>
   );
 }
 
@@ -69,7 +87,6 @@ function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
   const o = outcome(t);
   const hasDay = t.date.length >= 10;
   const weekday = hasDay ? WEEKDAYS[new Date(`${t.date}T12:00:00Z`).getUTCDay()] : "";
-  const fee = feeText(t);
   const accent = t.accent ?? "#d9c09b";
   const size = [t.quantity != null ? `${num(t.quantity)} ${t.quantity === 1 ? "share" : "shares"}` : null, t.value != null ? money(t.value, t.currency) : null].filter(Boolean).join(" · ");
 
@@ -108,7 +125,7 @@ function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
             <span className="truncate text-[16px] text-graphite transition-colors group-hover:text-lavender-deep">{t.name}</span>
             <span className="tnum truncate text-[11px] uppercase tracking-[0.16em] text-mute">
               <span className={`md:hidden ${buy ? "text-gain" : "text-loss"}`}>{buy ? "Buy" : "Sell"} · {hasDay ? `${+t.date.slice(8, 10)} ${monthName(+t.date.slice(5, 7) - 1)} · ` : ""}</span>
-              {t.ticker}{fee && <> · fee {fee}</>}{size && <> · {size}</>}
+              {t.ticker}{size && <> · {size}</>}
             </span>
           </span>
         </div>
@@ -139,7 +156,7 @@ function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
  * its node pops on the spine, the ticket slides in from the right, its move bar grows out from the entry price with
  * the end dot riding it, and the return counts up. A filter change re-deals the tickets quickly.
  */
-export default function Trades({ trades }: { trades: PublicTrade[] }) {
+export default function Trades({ trades, costs: total = null }: { trades: PublicTrade[]; costs?: { pct: number; commissionPct: number; fxPct: number } | null }) {
   const [filter, setFilter] = useState<Filter>("ALL");
   const [all, setAll] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -158,16 +175,13 @@ export default function Trades({ trades }: { trades: PublicTrade[] }) {
   const sells = trades.length - buys.length;
   const scored = trades.map((t) => ({ t, r: outcome(t).r })).filter((x): x is { t: PublicTrade; r: number } => x.r != null);
   const best = [...scored].sort((a, b) => b.r - a.r)[0];
-  const worst = [...scored].sort((a, b) => a.r - b.r)[0];
   const priced = buys.filter((t) => t.priceReturn != null);
-  const fees = trades.filter((t) => t.feePct != null).map((t) => t.feePct!);
-  const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+
   const stats: { label: string; v: string; hint?: string; r?: number }[] = [
     { label: "Trades", v: String(trades.length), hint: `${buys.length} buy${buys.length === 1 ? "" : "s"} · ${sells} sell${sells === 1 ? "" : "s"} · ${new Set(trades.map((t) => t.ticker)).size} instruments` },
-    ...(priced.length ? [{ label: "Buys in profit", v: `${priced.filter((t) => t.priceReturn! > 0).length} of ${priced.length}`, hint: "Price today, or when sold, against the price paid" }] : []),
-    ...(best ? [{ label: "Best trade", v: `${best.t.ticker} ${pct(best.r, true)}`, hint: best.t.side === "BUY" ? (best.t.status === "open" ? "Still held" : "Since sold") : "Sale, after fees", r: best.r }] : []),
-    ...(fees.length ? [{ label: "Typical fee", v: pct(median(fees), false, median(fees) < 0.01 ? 2 : 1), hint: "Median commission as a share of the trade" }]
-      : worst && worst !== best ? [{ label: "Worst trade", v: `${worst.t.ticker} ${pct(worst.r, true)}`, hint: worst.t.side === "BUY" ? (worst.t.status === "open" ? "Still held" : "Since sold") : "Sale, after fees", r: worst.r }] : []),
+    ...(priced.length ? [{ label: "Buys in profit", v: `${priced.filter((t) => (t.netReturn ?? t.priceReturn!) > 0).length} of ${priced.length}`, hint: "After costs, today or when sold" }] : []),
+    ...(best ? [{ label: "Best trade", v: `${best.t.ticker} ${pct(best.r, true)}`, hint: best.t.side === "BUY" ? (best.t.status === "open" ? "Still held" : "Since sold") : "Sale, after costs", r: best.r }] : []),
+    ...(total ? [{ label: "Trading costs", v: pctFine(total.pct), hint: total.fxPct > 0 ? `of all traded · commission ${pctFine(total.commissionPct)} + FX ${pctFine(total.fxPct)}` : "of all traded · commissions" }] : []),
   ];
 
   useGSAP(() => {
@@ -252,9 +266,6 @@ export default function Trades({ trades }: { trades: PublicTrade[] }) {
           {all ? "Show fewer" : `Show all ${shown.length} trades`}
         </button>
       )}
-      <p className="max-w-[720px] text-[13px] leading-[1.7] text-mute">
-        Executed trades from my broker, updated daily. The bar on each ticket is the price move from the entry price: a buy against today&apos;s price, or the price it was later sold at; a sale against the average price paid. A sale&apos;s headline figure is its realised return after commissions on both sides. Currency conversions are left out.
-      </p>
     </div>
   );
 }
