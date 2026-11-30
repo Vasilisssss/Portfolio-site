@@ -3,65 +3,141 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { gsap, useGSAP, reducedMotion } from "@/components/motion/gsap";
 import Assemble from "@/components/motion/Assemble";
+import Ticker from "@/components/ui/Ticker";
 import type { PublicTrade } from "@/lib/public";
 import { money, moneySigned, monthName, num, pct } from "@/lib/format";
 
 type Filter = "ALL" | "BUY" | "SELL";
 const FILTERS: { key: Filter; label: string }[] = [{ key: "ALL", label: "All" }, { key: "BUY", label: "Buys" }, { key: "SELL", label: "Sells" }];
-const PAGE = 12;
+const PAGE = 10;
 const ZERO = 0.0005;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const tone = (r: number) => (r > ZERO ? "text-gain" : r < -ZERO ? "text-loss" : "text-graphite-2");
-const monthLabel = (d: string) => `${monthName(+d.slice(5, 7) - 1)} ${d.slice(0, 4)}`;
+const span = (d: number) => (d >= 730 ? `${(d / 365.25).toFixed(1)} years` : d >= 60 ? `${Math.round(d / 30.44)} months` : `${d} day${d === 1 ? "" : "s"}`);
+const feeText = (t: PublicTrade) =>
+  t.commission != null ? `${money(t.commission, t.currency)}${t.feePct != null ? ` (${pct(t.feePct)})` : ""}` : t.feePct != null ? pct(t.feePct, false, t.feePct < 0.01 ? 2 : 1) : null;
+const initialOf = (name: string) => (name.match(/\p{L}|\p{N}/u)?.[0] ?? "·").toUpperCase();
 
-function Row({ t }: { t: PublicTrade }) {
-  const buy = t.side === "BUY";
-  const day = t.date.length >= 10 ? String(+t.date.slice(8, 10)) : "";
-  const detail = [
-    t.quantity != null ? `${num(t.quantity)} ×` : null,
-    t.price != null ? money(t.price, t.currency) : null,
-    t.value != null ? `= ${money(t.value, t.currency)}` : null,
-  ].filter(Boolean).join(" ");
-  const name = (
-    <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="truncate text-[15px] text-graphite transition-colors group-hover:text-lavender-deep">{t.name}</span>
-      <span className="tnum truncate text-[11px] uppercase tracking-[0.16em] text-mute">
-        <span className={`md:hidden ${buy ? "text-gain" : "text-loss"}`}>{buy ? "Buy" : "Sell"} · </span>
-        {t.ticker}{t.commission != null && ` · fee ${money(t.commission, t.currency)}`}
-      </span>
-    </span>
-  );
-  const body = (
-    <>
-      <span className="tnum font-serif text-[26px] leading-none text-graphite-2">{day || "·"}</span>
-      <span className={`hidden justify-self-start rounded-full px-2.5 py-1 text-[10px] uppercase tracking-[0.18em] ring-1 ring-inset md:inline-block ${buy ? "text-gain ring-gain/35" : "text-loss ring-loss/35"}`}>
-        {buy ? "Buy" : "Sell"}
-      </span>
-      {name}
-      {/* phones: price and result stacked on the right; from md up they are columns of their own */}
-      <span className="flex flex-col items-end gap-1 md:contents">
-        <span className="tnum text-right text-[13px] text-graphite-2">{detail}</span>
-        <span className="tnum text-right text-[13px]">
-          {t.realizedReturn != null && (
-            <span className={tone(t.realizedReturn)}>
-              {pct(t.realizedReturn, true)}{t.realizedPnl != null && <span className="text-mute"> · {moneySigned(t.realizedPnl, t.currency)}</span>}
-            </span>
-          )}
-        </span>
-      </span>
-    </>
-  );
-  const cls = "group grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-x-4 rounded-2xl px-3 py-4 transition-colors hover:bg-white/[0.035] md:grid-cols-[48px_72px_minmax(0,1.4fr)_minmax(0,1fr)_140px]";
-  return (
-    <li data-row>
-      {t.holdingId ? <Link href={`/investments/${t.holdingId}`} data-cursor="View" className={cls}>{body}</Link> : <div className={cls}>{body}</div>}
-    </li>
-  );
+/** the figure that tells a trade's story, and the line under it */
+function outcome(t: PublicTrade): { r?: number; sub?: string } {
+  if (t.side === "SELL") {
+    const parts = [
+      t.realizedReturn != null ? "after fees" : null,
+      t.realizedReturn != null && t.priceReturn != null ? `price ${pct(t.priceReturn, true)}` : null,
+      t.days != null ? `held ${span(t.days)}` : null,
+    ].filter(Boolean);
+    return { r: t.realizedReturn ?? t.priceReturn, sub: parts.join(" · ") };
+  }
+  if (t.priceReturn == null) return {};
+  return { r: t.priceReturn, sub: t.status === "open" ? `since buy · ${span(t.days ?? 0)}` : `sold after ${span(t.days ?? 0)}` };
 }
 
 /**
- * The trade log: every buy and sell, newest first, grouped by month.
- * Choreography: the summary tiles rise in; rows arrive in sequence as the ledger enters, and again (quickly) after a
- * filter change or "show all", so the list visibly re-sorts rather than jumping.
+ * The price move as a bar centred on the entry price: it grows right for a gain, left for a loss, to a length
+ * shared across every ticket so moves compare at a glance. The two prices sit at its ends when they are public.
+ */
+function MoveBar({ t, scale }: { t: PublicTrade; scale: number }) {
+  const r = t.priceReturn;
+  if (r == null) return <span className="text-[12px] text-mute">Price move not available</span>;
+  const w = Math.min(50, (Math.abs(r) / scale) * 50);
+  const up = r >= 0;
+  const sold = t.side === "SELL" || t.status === "closed";
+  return (
+    <div className="flex w-full flex-col gap-2.5">
+      <div className="relative h-5">
+        <span aria-hidden className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-white/[0.08]" />
+        <span aria-hidden className="absolute left-1/2 top-1/2 h-3 w-px -translate-y-1/2 bg-graphite/40" />
+        <span data-bar aria-hidden className={`absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full ${up ? "origin-left bg-gradient-to-r from-[#6f6252] to-[#d9c09b]" : "origin-right bg-gradient-to-l from-[#5e3f3b] to-[#d99a91]"}`}
+          style={up ? { left: "50%", width: `${w}%` } : { right: "50%", width: `${w}%` }} />
+        <span data-dot aria-hidden className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${up ? 50 + w : 50 - w}%` }}>
+          <span className={`block h-[18px] w-[18px] rounded-full ${up ? "bg-[#d9c09b]/15" : "bg-[#d99a91]/15"}`} />
+          <span className={`absolute left-1/2 top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[#0e1012] ${up ? "bg-[#d9c09b]" : "bg-[#d99a91]"}`} />
+        </span>
+      </div>
+      {t.fromPrice != null && t.toPrice != null && (
+        <div className="tnum flex justify-between gap-3 text-[11px] tracking-[0.04em] text-mute">
+          <span>{t.side === "SELL" ? "Avg cost" : "Paid"} <span className="text-graphite-2">{money(t.fromPrice, t.currency)}</span></span>
+          <span>{sold ? "Sold" : "Now"} <span className="text-graphite-2">{money(t.toPrice, t.currency)}</span></span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Ticket({ t, scale }: { t: PublicTrade; scale: number }) {
+  const buy = t.side === "BUY";
+  const o = outcome(t);
+  const hasDay = t.date.length >= 10;
+  const weekday = hasDay ? WEEKDAYS[new Date(`${t.date}T12:00:00Z`).getUTCDay()] : "";
+  const fee = feeText(t);
+  const accent = t.accent ?? "#d9c09b";
+  const size = [t.quantity != null ? `${num(t.quantity)} ${t.quantity === 1 ? "share" : "shares"}` : null, t.value != null ? money(t.value, t.currency) : null].filter(Boolean).join(" · ");
+
+  const chip = (
+    <span className={`rounded-full px-2.5 py-1 text-[10px] uppercase tracking-[0.18em] ring-1 ring-inset ${buy ? "text-gain ring-gain/35" : "text-loss ring-loss/35"}`}>{buy ? "Buy" : "Sell"}</span>
+  );
+  const result = o.r != null && (
+    <div className="flex flex-col items-end gap-1 text-right">
+      <Ticker value={o.r} kind="pctSigned" className={`font-serif text-[clamp(30px,2.6vw,40px)] leading-none ${tone(o.r)}`} />
+      {t.realizedPnl != null && <span className="tnum text-[12px] text-mute">{moneySigned(t.realizedPnl, t.currency)}</span>}
+      {o.sub && <span className="text-[11px] leading-snug tracking-[0.04em] text-mute">{o.sub}</span>}
+    </div>
+  );
+  const body = (
+    <>
+      {/* stub: the day, the weekday and the side */}
+      <div className="hidden flex-col items-center justify-center gap-2 px-6 py-6 md:flex">
+        <span className="tnum font-serif text-[44px] leading-none text-graphite">{hasDay ? +t.date.slice(8, 10) : "·"}</span>
+        <span className="text-[10px] uppercase tracking-[0.22em] text-mute">{weekday}</span>
+        {chip}
+      </div>
+      {/* perforation, with notches cut out of the ticket's edges */}
+      <div aria-hidden className="relative hidden md:block">
+        <span className="absolute inset-y-4 left-0 border-l border-dashed border-white/[0.1]" />
+        <span className="absolute -top-[9px] left-0 h-[18px] w-[18px] -translate-x-1/2 rounded-full bg-pearl ring-1 ring-inset ring-white/[0.06]" />
+        <span className="absolute -bottom-[9px] left-0 h-[18px] w-[18px] -translate-x-1/2 rounded-full bg-pearl ring-1 ring-inset ring-white/[0.06]" />
+      </div>
+      {/* the trade */}
+      <div className="flex min-w-0 flex-col gap-5 p-5 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_200px] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_230px] md:items-center md:gap-8 md:p-7">
+        <div className="flex min-w-0 items-center gap-4">
+          <span aria-hidden className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-serif text-[20px]"
+            style={{ color: accent, background: `radial-gradient(circle at 30% 25%, ${accent}33, ${accent}0d 70%)`, boxShadow: `inset 0 0 0 1px ${accent}55` }}>
+            {initialOf(t.name)}
+          </span>
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className="truncate text-[16px] text-graphite transition-colors group-hover:text-lavender-deep">{t.name}</span>
+            <span className="tnum truncate text-[11px] uppercase tracking-[0.16em] text-mute">
+              <span className={`md:hidden ${buy ? "text-gain" : "text-loss"}`}>{buy ? "Buy" : "Sell"} · {hasDay ? `${+t.date.slice(8, 10)} ${monthName(+t.date.slice(5, 7) - 1)} · ` : ""}</span>
+              {t.ticker}{fee && <> · fee {fee}</>}{size && <> · {size}</>}
+            </span>
+          </span>
+        </div>
+        {/* phones: the result gets a line of its own, so the name is never cut short */}
+        {o.r != null && (
+          <div className="flex items-end justify-between gap-4 md:hidden">
+            <Ticker value={o.r} kind="pctSigned" className={`font-serif text-[34px] leading-none ${tone(o.r)}`} />
+            <span className="flex flex-col items-end gap-0.5 text-right text-[11px] leading-snug tracking-[0.04em] text-mute">
+              {t.realizedPnl != null && <span className="tnum text-[12px]">{moneySigned(t.realizedPnl, t.currency)}</span>}
+              {o.sub}
+            </span>
+          </div>
+        )}
+        <MoveBar t={t} scale={scale} />
+        <span className="hidden md:block">{result}</span>
+      </div>
+    </>
+  );
+  const cls = "group relative grid grid-cols-1 rounded-[22px] border border-white/[0.07] bg-[linear-gradient(135deg,rgba(255,255,255,0.035),rgba(255,255,255,0.01))] transition-[border-color,background-color,box-shadow] duration-500 hover:border-ice-deep/35 hover:shadow-[0_28px_80px_-46px_rgba(217,192,155,.35)] md:grid-cols-[112px_1px_minmax(0,1fr)]";
+  return t.holdingId
+    ? <Link href={`/investments/${t.holdingId}`} data-cursor="View" className={cls}>{body}</Link>
+    : <div className={cls}>{body}</div>;
+}
+
+/**
+ * TRADES — every buy and sell as a ticket on a timeline, newest first.
+ * Choreography: the KPI tiles assemble; the timeline's spine draws downward with the scroll; as each ticket enters,
+ * its node pops on the spine, the ticket slides in from the right, its move bar grows out from the entry price with
+ * the end dot riding it, and the return counts up. A filter change re-deals the tickets quickly.
  */
 export default function Trades({ trades }: { trades: PublicTrade[] }) {
   const [filter, setFilter] = useState<Filter>("ALL");
@@ -76,84 +152,108 @@ export default function Trades({ trades }: { trades: PublicTrade[] }) {
     visible.forEach((t) => { const k = t.date.slice(0, 7); m.set(k, [...(m.get(k) ?? []), t]); });
     return [...m.entries()];
   }, [visible]);
+  const scale = Math.max(0.1, ...trades.map((t) => Math.abs(t.priceReturn ?? 0)));
 
-  const buys = trades.filter((t) => t.side === "BUY").length;
-  const sells = trades.length - buys;
-  const instruments = new Set(trades.map((t) => t.ticker)).size;
-  const closed = trades.filter((t) => t.realizedReturn != null);
-  const stats = [
-    { label: "Trades", v: String(trades.length) },
-    { label: "Buys · sells", v: `${buys} · ${sells}` },
-    { label: "Instruments", v: String(instruments) },
-    { label: "Sales in profit", v: closed.length ? `${closed.filter((t) => t.realizedReturn! > 0).length} of ${closed.length}` : "—" },
+  const buys = trades.filter((t) => t.side === "BUY");
+  const sells = trades.length - buys.length;
+  const scored = trades.map((t) => ({ t, r: outcome(t).r })).filter((x): x is { t: PublicTrade; r: number } => x.r != null);
+  const best = [...scored].sort((a, b) => b.r - a.r)[0];
+  const worst = [...scored].sort((a, b) => a.r - b.r)[0];
+  const priced = buys.filter((t) => t.priceReturn != null);
+  const fees = trades.filter((t) => t.feePct != null).map((t) => t.feePct!);
+  const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+  const stats: { label: string; v: string; hint?: string; r?: number }[] = [
+    { label: "Trades", v: String(trades.length), hint: `${buys.length} buy${buys.length === 1 ? "" : "s"} · ${sells} sell${sells === 1 ? "" : "s"} · ${new Set(trades.map((t) => t.ticker)).size} instruments` },
+    ...(priced.length ? [{ label: "Buys in profit", v: `${priced.filter((t) => t.priceReturn! > 0).length} of ${priced.length}`, hint: "Price today, or when sold, against the price paid" }] : []),
+    ...(best ? [{ label: "Best trade", v: `${best.t.ticker} ${pct(best.r, true)}`, hint: best.t.side === "BUY" ? (best.t.status === "open" ? "Still held" : "Since sold") : "Sale, after fees", r: best.r }] : []),
+    ...(fees.length ? [{ label: "Typical fee", v: pct(median(fees), false, median(fees) < 0.01 ? 2 : 1), hint: "Median commission as a share of the trade" }]
+      : worst && worst !== best ? [{ label: "Worst trade", v: `${worst.t.ticker} ${pct(worst.r, true)}`, hint: worst.t.side === "BUY" ? (worst.t.status === "open" ? "Still held" : "Since sold") : "Sale, after fees", r: worst.r }] : []),
   ];
 
   useGSAP(() => {
     const el = root.current;
     if (!el || reducedMotion()) return;
-    const rows = el.querySelectorAll<HTMLElement>("[data-row], [data-month]");
+    const tickets = gsap.utils.toArray<HTMLElement>("[data-ticket]", el);
+    const months = gsap.utils.toArray<HTMLElement>("[data-month]", el);
+    const animateTicket = (tk: HTMLElement, tl: gsap.core.Timeline, at = 0) => {
+      tl.from(tk.querySelector("[data-node]"), { scale: 0, duration: 0.6, ease: "back.out(2.4)" }, at)
+        .from(tk.querySelector("[data-card]"), { x: 48, autoAlpha: 0, duration: 1.1, ease: "expo.out" }, at)
+        .from(tk.querySelectorAll("[data-bar]"), { scaleX: 0, duration: 1.3, ease: "expo.out" }, at + 0.25)
+        .from(tk.querySelectorAll("[data-dot]"), { autoAlpha: 0, duration: 0.4 }, at + 0.35);
+    };
     if (first.current) {
-      // like the monthly-returns table: each row fades up as it enters, the month rule draws from the left
       first.current = false;
-      rows.forEach((r) => {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: r, start: "top 92%", once: true } });
-        tl.from(r, { autoAlpha: 0, y: 14, duration: 0.9, ease: "expo.out" });
-        const rule = r.querySelector("[data-rule]");
-        if (rule) tl.from(rule, { scaleX: 0, transformOrigin: "0% 50%", duration: 1.2, ease: "expo.out" }, 0.1);
-      });
+      const spine = el.querySelector("[data-spine-fill]");
+      if (spine) gsap.fromTo(spine, { scaleY: 0 }, { scaleY: 1, ease: "none", scrollTrigger: { trigger: el.querySelector("[data-timeline]"), start: "top 75%", end: "bottom 60%", scrub: 0.4 } });
+      months.forEach((m) => gsap.from(m, { y: 16, autoAlpha: 0, duration: 1, ease: "expo.out", scrollTrigger: { trigger: m, start: "top 90%", once: true } }));
+      tickets.forEach((tk) => animateTicket(tk, gsap.timeline({ scrollTrigger: { trigger: tk, start: "top 90%", once: true } })));
     } else {
-      gsap.from(rows, { y: 10, autoAlpha: 0, duration: 0.5, ease: "power3.out", stagger: 0.02 });
+      const tl = gsap.timeline();
+      gsap.from(months, { autoAlpha: 0, duration: 0.4 });
+      tickets.forEach((tk, i) => animateTicket(tk, tl, i * 0.06));
     }
   }, { scope: root, dependencies: [filter, all] });
 
   return (
-    <div ref={root} className="flex flex-col gap-6">
-      <Assemble as="dl" className="grid grid-cols-2 gap-px md:grid-cols-4 overflow-hidden rounded-[28px] bg-white/[0.06]">
-        {stats.map((s) => (
-          <div key={s.label} data-tile className="flex flex-col gap-2 bg-[#0e1012] p-6">
+    <div ref={root} className="flex flex-col gap-10">
+      <Assemble as="dl" className={`grid grid-cols-2 gap-px ${["md:grid-cols-1", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4"][stats.length - 1]} overflow-hidden rounded-[28px] bg-white/[0.06]`}>
+        {stats.map((s, i) => (
+          <div key={s.label} data-tile className={`flex flex-col gap-2 bg-[#0e1012] p-6 ${i === stats.length - 1 && stats.length % 2 ? "col-span-2 md:col-span-1" : ""}`}>
             <dt className="label">{s.label}</dt>
-            <dd className="tnum font-serif text-[clamp(26px,2.4vw,34px)] leading-none">{s.v}</dd>
+            <dd className={`tnum font-serif text-[clamp(26px,2.4vw,34px)] leading-none ${s.r == null ? "" : tone(s.r)}`}>{s.v}</dd>
+            {s.hint && <dd className="text-[12px] text-mute">{s.hint}</dd>}
           </div>
         ))}
       </Assemble>
 
-      <div className="glass flex flex-col gap-4 rounded-[28px] p-4 md:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-1">
-          <h3 className="label">Trade log · newest first</h3>
-          <div role="group" aria-label="Filter trades" className="flex gap-1 rounded-full bg-white/[0.04] p-1 ring-1 ring-inset ring-white/[0.06]">
-            {FILTERS.map((f) => (
-              <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => { setFilter(f.key); setAll(false); }}
-                className={`h-9 rounded-full px-4 text-[11px] uppercase tracking-[0.14em] transition-colors ${filter === f.key ? "bg-graphite text-pearl" : "text-mute hover:text-graphite"}`}>
-                {f.label}
-              </button>
-            ))}
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <span className="label">The ledger · newest first</span>
+        <div role="group" aria-label="Filter trades" className="flex gap-1 rounded-full bg-white/[0.04] p-1 ring-1 ring-inset ring-white/[0.06]">
+          {FILTERS.map((f) => (
+            <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => { setFilter(f.key); setAll(false); }}
+              className={`h-9 rounded-full px-4 text-[11px] uppercase tracking-[0.14em] transition-colors ${filter === f.key ? "bg-graphite text-pearl" : "text-mute hover:text-graphite"}`}>
+              {f.label}
+            </button>
+          ))}
         </div>
+      </div>
 
-        <div data-ledger className="flex flex-col gap-2">
-          {months.length === 0 && <p className="px-3 py-8 text-mute">No {filter === "BUY" ? "buys" : "sells"} yet.</p>}
+      <div data-timeline className="relative">
+        {/* the spine: a faint rail, and a champagne line drawn over it by the scroll */}
+        <span aria-hidden className="absolute bottom-0 left-[7px] top-2 w-px bg-white/[0.07] md:left-[139px]" />
+        <span data-spine-fill aria-hidden className="absolute bottom-0 left-[7px] top-2 w-px origin-top bg-gradient-to-b from-[#d9c09b] via-[#d9c09b]/60 to-[#d9c09b]/10 md:left-[139px]" />
+
+        {months.length === 0 && <p className="py-10 pl-8 text-mute md:pl-[176px]">No {filter === "BUY" ? "buys" : "sells"} yet.</p>}
+        <div className="flex flex-col gap-12">
           {months.map(([month, rows]) => (
-            <section key={month} aria-label={monthLabel(month)}>
-              <h4 data-month className="tnum relative px-3 pb-2 pt-5 text-[11px] uppercase tracking-[0.22em] text-ice-deep">
-                {monthLabel(month)}
-                <span data-rule aria-hidden className="absolute inset-x-3 bottom-0 h-px bg-white/[0.08]" />
+            <section key={month} aria-label={`${monthName(+month.slice(5, 7) - 1)} ${month.slice(0, 4)}`} className="relative flex flex-col gap-4 md:flex-row md:gap-0">
+              <h4 data-month className="flex items-baseline gap-3 pl-8 md:sticky md:top-28 md:w-[112px] md:shrink-0 md:flex-col md:items-start md:gap-1 md:self-start md:pl-0">
+                <span className="font-serif text-[30px] italic leading-none text-graphite md:text-[40px]">{monthName(+month.slice(5, 7) - 1)}</span>
+                <span className="tnum text-[11px] uppercase tracking-[0.22em] text-ice-deep">{month.slice(0, 4)}</span>
               </h4>
-              <ul className="flex flex-col divide-y divide-white/[0.04]">
-                {rows.map((t) => <Row key={t.id} t={t} />)}
+              <ul className="flex min-w-0 flex-1 flex-col gap-4 md:pl-[64px]">
+                {rows.map((t) => (
+                  <li key={t.id} data-ticket className="relative pl-8 md:pl-0">
+                    <span data-node aria-hidden className="absolute left-[7px] top-1/2 -translate-x-1/2 -translate-y-1/2 md:left-[-37px]">
+                      <span className={`block h-[11px] w-[11px] rounded-full ring-4 ring-pearl ${t.side === "BUY" ? "bg-[#d9c09b]" : "bg-[#d99a91]"}`} />
+                    </span>
+                    <div data-card><Ticket t={t} scale={scale} /></div>
+                  </li>
+                ))}
               </ul>
             </section>
           ))}
         </div>
-
-        {shown.length > PAGE && (
-          <button type="button" onClick={() => setAll((a) => !a)}
-            className="mx-auto mt-2 h-10 rounded-full px-5 text-[11px] uppercase tracking-[0.18em] text-graphite-2 ring-1 ring-inset ring-white/[0.1] transition-colors hover:text-lavender-deep">
-            {all ? "Show fewer" : `Show all ${shown.length} trades`}
-          </button>
-        )}
       </div>
-      <p className="max-w-[720px] px-1 text-[13px] leading-[1.7] text-mute">
-        Executed trades from my broker, updated daily. A sale&apos;s result is its realised return on cost, after commissions on both sides. Currency conversions are left out.
+
+      {shown.length > PAGE && (
+        <button type="button" onClick={() => setAll((a) => !a)}
+          className="mx-auto h-11 rounded-full px-6 text-[11px] uppercase tracking-[0.18em] text-graphite-2 ring-1 ring-inset ring-white/[0.1] transition-colors hover:text-lavender-deep">
+          {all ? "Show fewer" : `Show all ${shown.length} trades`}
+        </button>
+      )}
+      <p className="max-w-[720px] text-[13px] leading-[1.7] text-mute">
+        Executed trades from my broker, updated daily. The bar on each ticket is the price move from the entry price: a buy against today&apos;s price, or the price it was later sold at; a sale against the average price paid. A sale&apos;s headline figure is its realised return after commissions on both sides. Currency conversions are left out.
       </p>
     </div>
   );

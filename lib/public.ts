@@ -2,7 +2,7 @@ import "server-only";
 import { privacy, type SectionKey } from "@/content/privacy";
 import { loadPortfolio } from "./data";
 import { computeMetrics } from "./portfolio";
-import type { AssetClass, Holding } from "./types";
+import type { AssetClass, Holding, Trade } from "./types";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -53,6 +53,22 @@ export interface PublicTrade {
   realizedPnl?: number;
   /** a sale's realised return on its cost (incl. commissions); a percentage, so shown even when amounts are private */
   realizedReturn?: number;
+  /**
+   * price move, before fees: a buy against today's price (still held) or against the price it was later sold at;
+   * a sale against the average price paid for what it sold
+   */
+  priceReturn?: number;
+  /** "open" = still held, "closed" = sold since (buys only) */
+  status?: "open" | "closed";
+  /** days the money was in: buy → today (open) or → sale (closed); for a sale, first buy → sale */
+  days?: number;
+  /** commission as a share of the trade's size — only with amounts, since it reveals the trade's size */
+  feePct?: number;
+  /** the two ends of the price move behind priceReturn (only when prices are public) */
+  fromPrice?: number;
+  toPrice?: number;
+  /** brand colour of the position (data/holdings.json accent), for the monogram */
+  accent?: string;
 }
 
 export interface Slice { key: string; label: string; weight: number; value?: number; undisclosed?: boolean }
@@ -145,19 +161,42 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
   // trades: named after the holding (or a data/holdings.json entry with the same ticker), else the broker's description
   const meta = (() => {
     const f = path.join(process.cwd(), "data", "holdings.json");
-    if (!fs.existsSync(f)) return [] as { id: string; name?: string; ticker?: string; public?: boolean }[];
-    return Object.entries(JSON.parse(fs.readFileSync(f, "utf8")) as Record<string, { name?: string; ticker?: string; public?: boolean }>)
+    if (!fs.existsSync(f)) return [] as { id: string; name?: string; ticker?: string; public?: boolean; accent?: string }[];
+    return Object.entries(JSON.parse(fs.readFileSync(f, "utf8")) as Record<string, { name?: string; ticker?: string; public?: boolean; accent?: string }>)
       .filter(([, v]) => v && typeof v === "object").map(([id, v]) => ({ id, ...v }));
   })();
   const shownIds = new Set(holdings.map((h) => h.id));
   const titleCase = (d: string) => d.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
-  const trades: PublicTrade[] = !privacy.sections.trades ? [] : (data.trades ?? []).flatMap((t) => {
+  const all = data.trades ?? [];
+  const trades: PublicTrade[] = !privacy.sections.trades ? [] : all.flatMap((t) => {
     const held = data.holdings.find((h) => h.ticker?.toUpperCase() === t.ticker.toUpperCase());
     const m = meta.find((x) => x.ticker?.toUpperCase() === t.ticker.toUpperCase());
     if (privacy.hiddenTrades.map((x) => x.toUpperCase()).includes(t.ticker.toUpperCase()) || held?.public === false || m?.public === false) return [];
     if (!reveal && !privacy.showHoldings) return [];
     const value = t.quantity * t.price;
     const cost = t.realizedPnl != null ? value - (t.commission ?? 0) - t.realizedPnl : null;
+    const same = (all as Trade[]).filter((x) => x.ticker.toUpperCase() === t.ticker.toUpperCase());
+    const dayDiff = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000));
+    let priceReturn: number | undefined, status: "open" | "closed" | undefined, days: number | undefined;
+    let fromPrice: number | undefined, toPrice: number | undefined;
+    if (t.side === "BUY") {
+      const sale = same.find((x) => x.side === "SELL" && x.date >= t.date);
+      if (held && held.currentPrice != null && held.currency === t.currency) {
+        priceReturn = held.currentPrice / t.price - 1; status = "open"; days = dayDiff(t.date, data.asOf);
+        fromPrice = t.price; toPrice = held.currentPrice;
+      } else if (sale && sale.currency === t.currency) {
+        priceReturn = sale.price / t.price - 1; status = "closed"; days = dayDiff(t.date, sale.date);
+        fromPrice = t.price; toPrice = sale.price;
+      }
+    } else {
+      const buys = same.filter((x) => x.side === "BUY" && x.date <= t.date && x.currency === t.currency);
+      const q = buys.reduce((a, x) => a + x.quantity, 0);
+      if (q > 0) {
+        fromPrice = buys.reduce((a, x) => a + x.quantity * x.price, 0) / q; toPrice = t.price;
+        priceReturn = toPrice / fromPrice - 1;
+        days = dayDiff(buys[0].date, t.date);
+      }
+    }
     return [clean<PublicTrade>({
       id: t.id,
       date: reveal || privacy.showPurchaseDates ? t.date : t.date.slice(0, 7),
@@ -171,6 +210,12 @@ export function getPublicView({ reveal = false }: { reveal?: boolean } = {}): Pu
       commission: amt ? t.commission : undefined,
       realizedPnl: amt ? t.realizedPnl : undefined,
       realizedReturn: cost != null && cost > 0 ? t.realizedPnl! / cost : undefined,
+      priceReturn, status, days,
+      // a fee's share of the trade gives away the trade's size (commissions follow a known schedule): private like amounts
+      feePct: amt && t.commission != null && value > 0 ? t.commission / value : undefined,
+      fromPrice: showPrices ? fromPrice : undefined,
+      toPrice: showPrices ? toPrice : undefined,
+      accent: [held?.accent, (m as { accent?: string } | undefined)?.accent].find((a) => a && /^#[0-9a-f]{3,8}$/i.test(a)),
     })];
   }).reverse();
 
