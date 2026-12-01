@@ -167,7 +167,7 @@ export default function HomePage({ view, owner = false }: { view: PublicView; ow
                   aside={<Rise><p className="max-w-[320px] text-sm leading-[1.7] text-mute">Every buy and sell I have made, as my broker recorded it.</p></Rise>}>
                   Every move, <em>on the record.</em>
                 </SectionHead>
-                <Trades trades={view.trades} asOf={view.asOf} costs={view.tradeCosts} />
+                <Trades trades={view.trades} asOf={view.asOf} costs={view.tradeCosts} positionReturn={Object.fromEntries(view.holdings.map((h) => [h.id, h.returnPct]))} />
               </section>
             </Sheet>
           )}
