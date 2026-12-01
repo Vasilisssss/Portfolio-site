@@ -5,6 +5,7 @@ import { gsap, useGSAP, reducedMotion } from "@/components/motion/gsap";
 import Assemble from "@/components/motion/Assemble";
 import Ticker from "@/components/ui/Ticker";
 import type { PublicTrade } from "@/lib/public";
+import { TRADE_NOTES } from "@/content/trade-notes";
 import { money, moneySigned, monthName, num, pct } from "@/lib/format";
 
 type Filter = "ALL" | "BUY" | "SELL";
@@ -193,6 +194,18 @@ function instruments(trades: PublicTrade[], positionReturn: Record<string, numbe
 const monthYear = (d: string) => `${monthName(+d.slice(5, 7) - 1).slice(0, 3)} ${d.slice(0, 4)}`;
 const dayMonth = (d: string) => (d.length >= 10 ? `${+d.slice(8, 10)} ${monthName(+d.slice(5, 7) - 1).slice(0, 3)} ${d.slice(0, 4)}` : monthYear(d));
 
+/** an instrument's note (content/trade-notes.ts), e.g. why a test trade's return looks the way it does */
+function Note({ ticker, className = "" }: { ticker: string; className?: string }) {
+  const text = TRADE_NOTES[ticker];
+  if (!text) return null;
+  return (
+    <p className={`flex gap-3 text-[12px] leading-relaxed text-mute ${className}`}>
+      <span aria-hidden className="mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full font-serif text-[11px] italic text-ice-deep ring-1 ring-inset ring-ice-deep/40">i</span>
+      <span><span className="text-graphite-2">Note · </span>{text}</span>
+    </p>
+  );
+}
+
 /** one asset: its trades taken together, and — opened — each of them in a compact list */
 function InstrumentCard({ it }: { it: Instrument }) {
   const [open, setOpen] = useState(false);
@@ -240,6 +253,7 @@ function InstrumentCard({ it }: { it: Instrument }) {
           <span className="text-[11px] tracking-[0.04em] text-mute">{it.rNote}</span>
         </div>
       </div>
+      <Note ticker={it.ticker} className="border-t border-white/[0.06] px-5 py-4 md:px-7" />
       <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between border-t border-white/[0.06] px-5 py-3 text-[11px] uppercase tracking-[0.18em] text-mute transition-colors hover:text-graphite md:px-7">
         <span>{open ? "Hide" : "Show"} the {it.trades.length} trade{it.trades.length === 1 ? "" : "s"}</span>
@@ -290,6 +304,8 @@ export default function Trades({ trades, asOf, costs: total = null, positionRetu
     return [...m.entries()];
   }, [visible]);
   const assets = useMemo(() => instruments(trades, positionReturn), [trades, positionReturn]);
+  // a note shows once on the timeline: under that instrument's newest ticket in view
+  const noted = useMemo(() => { const seen = new Set<string>(), ids = new Set<string>(); shown.forEach((t) => { if (!seen.has(t.ticker)) { seen.add(t.ticker); ids.add(t.id); } }); return ids; }, [shown]);
   const scale = Math.max(0.1, ...trades.map((t) => Math.abs(t.priceReturn ?? 0)));
 
   const buys = trades.filter((t) => t.side === "BUY");
@@ -390,7 +406,7 @@ export default function Trades({ trades, asOf, costs: total = null, positionRetu
                     <span data-node aria-hidden className="absolute left-[7px] top-1/2 -translate-x-1/2 -translate-y-1/2 md:left-[-37px]">
                       <span className={`block h-[11px] w-[11px] rounded-full ring-4 ring-pearl ${t.side === "BUY" ? "bg-[#d9c09b]" : "bg-[#d99a91]"}`} />
                     </span>
-                    <div data-card><Ticket t={t} scale={scale} asOf={asOf} /></div>
+                    <div data-card><Ticket t={t} scale={scale} asOf={asOf} />{noted.has(t.id) && <Note ticker={t.ticker} className="px-2 pt-3" />}</div>
                   </li>
                 ))}
               </ul>
