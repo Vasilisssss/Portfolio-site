@@ -1,6 +1,7 @@
 # Daily portfolio data from Interactive Brokers (free: a Flex Query + GitHub Actions; no server, no login).
-# Checks after the New York close (Mon–Fri 21:10, 21:20, 21:30, 21:40, 22:17; Tue–Sat 01:17, 04:17, 06:17, 10:17 UTC): IBKR refreshes Activity
-# statements once a day, after New York closes, and the first check that finds the new one publishes it. It updates
+# Checks the morning after each trading day (Tue–Sat 07:47, 10:47 and 14:47 UTC): IBKR publishes a day's Activity
+# statement overnight, between 04:16 and 07:42 UTC the next morning (measured 25 Nov – 2 Dec 2026), and the first check
+# that finds the new one publishes it. It updates
 # data/portfolio.json on cinematic-redesign and starts the release workflow (which builds, checks and deploys).
 # Trades, deposits and new or sold positions are published automatically, with a notification (an issue opened and
 # closed at once, listing what changed, never amounts); a new position's logo is added by the
@@ -14,14 +15,12 @@ name: Daily IBKR data
 
 on:
   schedule:
-    # IBKR builds one statement per day, covering every market, overnight after New York closes (21:00 UTC). These
-    # checks catch it as soon as it is ready; the first that finds it publishes, the rest find nothing new.
-    - cron: "10,20,30,40 21 * * 1-5"
-    - cron: "17 22 * * 1-5"
-    - cron: "17 1 * * 2-6"
-    - cron: "17 4 * * 2-6"
-    - cron: "17 6 * * 2-6"
-    - cron: "17 10 * * 2-6"
+    # IBKR publishes a day's statement between 04:16 and 07:42 UTC the next morning (a week of runs, 25 Nov – 2 Dec
+    # 2026: never there at 04:16, always there by 07:42; no evening or night check ever found it). 07:47 catches it;
+    # 10:47 and 14:47 are backups, also for GitHub's scheduler, which started runs up to several hours late that week.
+    - cron: "47 7 * * 2-6"
+    - cron: "47 10 * * 2-6"
+    - cron: "47 14 * * 2-6"
   workflow_dispatch:
     inputs:
       publish_anyway:
