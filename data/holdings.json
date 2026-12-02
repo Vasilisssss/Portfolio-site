@@ -27,5 +27,14 @@
     "geography": "Europe",
     "industry": "Cash",
     "accent": "#E9B949"
+  },
+  "nvda": {
+    "name": "NVIDIA Corp",
+    "ticker": "NVDA",
+    "assetClass": "Stocks",
+    "geography": "North America",
+    "industry": "Technology",
+    "brand": "NVIDIA",
+    "accent": "#76B900"
   }
 }
