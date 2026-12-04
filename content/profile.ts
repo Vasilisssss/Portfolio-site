@@ -42,12 +42,6 @@ export const profile = {
         file: "documents/investment-policy-statement.pdf",
         format: "PDF",
       },
-      {
-        title: "Portfolio model",
-        body: "The spreadsheet behind the portfolio: the allocation, the assumptions and the analysis.",
-        file: "documents/portfolio-model.xlsx",
-        format: "Excel",
-      },
     ],
   },
 
