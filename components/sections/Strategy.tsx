@@ -20,7 +20,7 @@ export interface StrategyDocument { title: string; body: string; format: string;
  * (one viewport, held for ~70svh per principle): the six principles sit in one place; each new card slides up over
  * the previous one (yPercent 115 → 0, expo-like), the card beneath settles back (scale 0.94, dims, lifts 4%), and the
  * big counter on the left rolls to the card's number. Reduced motion: the principles as a plain list.
- * After the deck: the documents (Investment Policy Statement, portfolio model) as download cards that rise in; a
+ * After the deck: the documents (e.g. the Investment Policy Statement) as download cards that rise in; a
  * document that is not published yet shows "In preparation" and no link.
  */
 export default function Strategy({ s, documents = [] }: { s: StrategyContent; documents?: StrategyDocument[] }) {
