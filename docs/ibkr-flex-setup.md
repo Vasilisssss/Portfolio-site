@@ -57,9 +57,10 @@ Trades, deposits and withdrawals, and new or sold positions are **published auto
 notifies you with an issue (opened and closed at once) listing what changed, never amounts. New positions get their
 name, class, currency and region from IBKR; give them a display name, industry and a note in `data/holdings.json`.
 
-From then on it runs by itself after the New York close: Mon–Fri 21:10, 21:20, 21:30, 21:40 and 22:17 UTC, then Tue–Sat 01:17, 04:17, 06:17 and 10:17 UTC.
-IBKR builds one statement per day, covering every market you hold, after New York closes; the first check that finds
-it publishes the day's closing figures.
+From then on it runs by itself the morning after each trading day: Tue–Sat 07:47, 10:47 and 14:47 UTC.
+IBKR builds one statement per day, covering every market you hold, overnight: in a week of runs (25 Nov – 2 Dec 2026)
+it appeared between 04:16 and 07:42 UTC the next morning. The first check that finds it publishes the day's closing
+figures.
 If IBKR has not finished the statement yet, the next run picks it up.
 
 ## Describing your positions: data/holdings.json
