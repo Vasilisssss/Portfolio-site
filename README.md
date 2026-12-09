@@ -21,7 +21,7 @@ How it is made:
   room's fly-in point (`zoomOrigin`) and subject position for portrait crops (`focusX`).
 - `components/journey/` — one fixed WebGL2 stage behind the page (`stage.ts`: cover-fit, push, radial blur, aperture,
   grade, vignette, grain; Canvas2D fallback), the frame loader (`sequence.ts`), the conductor that maps scroll to the
-  walk and the rooms (`Journey.tsx`), the chapter cards (`Chapter.tsx`) and **The Window** (`ViewingWindow.tsx`).
+  walk and the rooms (`Journey.tsx`) and the chapter cards (`Chapter.tsx`).
 - `components/motion/` — the shared motion system (masked headlines with drift and velocity skew, fade-rise,
   clip reveals, assembling grids, stacked sheets, drifting type, text-roll links) on GSAP + ScrollTrigger + Lenis.
 - `?qa` exposes deterministic test hooks (`window.__journey`).
