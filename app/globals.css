@@ -135,31 +135,6 @@ main { isolation: isolate; }
   .reveal-footer[data-fit] { position: sticky; bottom: 0; z-index: 0; }
 }
 
-/* THE WINDOW (components/journey/ViewingWindow) */
-.viewing-window { background: linear-gradient(var(--color-pearl), var(--color-pearl)); --win-w: clamp(200px, 22vw, 380px); --win-h: max(270px, calc(var(--win-w) * 1.3636)); height: 400svh; }
-@media (max-width: 820px) { .viewing-window { height: 300svh; } }
-.window-hair { width: var(--win-w); height: var(--win-h); }
-.window-h { font-size: clamp(44px, 6.4vw, 150px); line-height: .92; }
-.window-half-l, .window-half-r { position: absolute; top: 50%; transform: translateY(-50%); }
-.window-half-l { right: calc(50% + var(--win-w) / 2 + 3vw); text-align: right; white-space: nowrap; }
-.window-half-r { left: calc(50% + var(--win-w) / 2 + 3vw); right: clamp(20px, 3.2vw, 48px); max-width: 7.5em; }
-@media (max-width: 820px) {
-  .window-h { font-size: clamp(40px, 11vw, 64px); }
-  .window-half-l, .window-half-r { left: 0; right: 0; max-width: none; text-align: center; transform: none; }
-  .window-half-l { top: auto; bottom: calc(50% + var(--win-h) / 2 + 4svh); }
-  .window-half-r { top: calc(50% + var(--win-h) / 2 + 4svh); }
-}
-.window-grade { background:
-  radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(8,9,10,.6)),
-  linear-gradient(0deg, rgba(8,9,10,.75), transparent 34%);
-}
-.window-grade::after { content: ""; position: absolute; inset: 0; opacity: .1; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.4'/%3E%3C/svg%3E"); }
-.rm-hide { }
-@media (prefers-reduced-motion: reduce) {
-  .viewing-window { height: auto; }
-  .rm-hide { display: none; }
-}
-
 /* STRATEGY — the held card stack */
 .strategy-deck { height: calc(100svh + (var(--cards) - 1) * 70svh); }
 .strategy-cards { display: grid; }

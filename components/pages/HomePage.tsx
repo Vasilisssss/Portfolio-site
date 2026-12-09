@@ -17,8 +17,7 @@ import ClipReveal from "@/components/motion/ClipReveal";
 import Stack, { Sheet } from "@/components/motion/Stack";
 import Journey from "@/components/journey/Journey";
 import Chapter, { type ChapterStat } from "@/components/journey/Chapter";
-import ViewingWindow, { type WindowFrame } from "@/components/journey/ViewingWindow";
-import { ROOMS, CLOSING, WALK, walkSrc } from "@/components/journey/scenes";
+import { ROOMS, WALK, walkSrc } from "@/components/journey/scenes";
 import { dateLong, money, moneySigned, monthYear, pct } from "@/lib/format";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -50,18 +49,6 @@ export default function HomePage({ view, owner = false }: { view: PublicView; ow
       ]
     : s.returnPct != null ? [{ value: pct(s.returnPct, true), label: "Total return", tone: tone(s.returnPct), count: { value: s.returnPct, kind: "pctSigned" } }] : [];
   const period = perf ? `${monthYear(perf.points[0].date)} → ${monthYear(perf.points[perf.points.length - 1].date)}` : "";
-
-  // The Window: the whole journey replayed through one frame. At most one real figure per stop, privacy-filtered.
-  const windowFrames: WindowFrame[] = [
-    { kind: "walk", src: walkSrc(WALK.poster), srcSm: walkSrc(WALK.posterSm), alt: "The headquarters at blue hour", focusX: 0.5, roman: "I", name: "Headquarters" },
-    { kind: "room", id: "screens", alt: room("screens").alt, focusX: room("screens").focusX, roman: "II", name: "The Capital Engine",
-      figure: amounts ? { label: "Portfolio value", value: money(s.value!, cur) } : s.returnPct != null ? { label: "Total return", value: pct(s.returnPct, true) } : undefined },
-    { kind: "room", id: "gallery", alt: room("gallery").alt, focusX: room("gallery").focusX, roman: "III", name: "The Investment Gallery",
-      figure: { label: "Positions", value: String(s.positions || view.holdings.length) } },
-    { kind: "room", id: "chart", alt: room("chart").alt, focusX: room("chart").focusX, roman: "IV", name: "The Performance Gallery",
-      figure: perf ? { label: `Time-weighted · ${period}`, value: pct(perf.twr, true) } : undefined },
-    { kind: "room", id: "skyline", alt: room("skyline").alt, focusX: room("skyline").focusX, roman: "V", name: "The Final Reveal" },
-  ];
 
   // strategy downloads: a card links to its file only once the file is in public/ (checked at build time)
   const documents = profile.strategy.documents.map((d) => {
@@ -174,12 +161,11 @@ export default function HomePage({ view, owner = false }: { view: PublicView; ow
         </Stack>
       </div>
 
-      {/* V — THE FINAL REVEAL: the skyline, then the whole journey through one window, then the thinking behind it */}
+      {/* V — THE FINAL REVEAL: the skyline, then straight into the thinking behind it (Investment Strategy) */}
       <div data-scene="4" className="relative">
         <Chapter index={4} roman="V" kicker="The Final Reveal" title={<>What I&apos;m <em>building.</em></>}
           still={{ id: "skyline", alt: room("skyline").alt, focusX: room("skyline").focusX }}
           note="How I think about money, risk and time, and where this portfolio goes next." />
-        <ViewingWindow frames={windowFrames} closing={{ id: CLOSING.id, alt: CLOSING.alt, focusX: CLOSING.focusX }} />
         <Stack>
           {on.strategy && <Sheet><Strategy s={profile.strategy} documents={documents} /></Sheet>}
           {on.experience && <Sheet><Experience /></Sheet>}
